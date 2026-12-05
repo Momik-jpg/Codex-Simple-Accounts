@@ -66,7 +66,7 @@ Voraussetzungen:
 .\build.ps1
 ```
 
-Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt. Verwende `build.ps1`: Jeder Build packt nur Dateien aus einem neuen Zwischenordner; frühere Publish-Dateien bleiben unberührt.
+Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt. Verwende `build.ps1`: Jeder Build packt nur Dateien aus einem neuen Zwischenordner; frühere Publish-Dateien bleiben unberührt. Der vollständige Installer ersetzt eine vorhandene Datei unter `artifacts/installer` erst nach erfolgreicher Kompilierung.
 
 ## Tests
 

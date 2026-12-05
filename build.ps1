@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
+. (Join-Path $root 'scripts\InstallerOutput.ps1')
 $solution = Join-Path $root 'CodexAccountTray.sln'
 $project = Join-Path $root 'src\CodexAccountTray\CodexAccountTray.csproj'
 $installer = Join-Path $root 'installer\CodexAccountTray.iss'
@@ -26,18 +27,24 @@ if (-not $iscc) { throw 'Inno Setup 6 wurde nicht gefunden.' }
 # from the old shared artifacts/publish directory or a neighboring build.
 $stagingRoot = Join-Path $root 'artifacts\build-staging'
 $null = New-Item -ItemType Directory -Path $stagingRoot -Force
-$publish = Join-Path $stagingRoot ([Guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path $publish
+$stage = Join-Path $stagingRoot ([Guid]::NewGuid().ToString('N'))
+$publish = Join-Path $stage 'publish'
+$compiled = Join-Path $stage 'installer'
+$null = New-Item -ItemType Directory -Path $publish, $compiled -Force
 try {
     dotnet publish $project -c Release -r win-x64 --self-contained true --no-restore `
         -p:PublishSingleFile=true `
         -p:DebugType=None -p:DebugSymbols=false -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'Publish fehlgeschlagen.' }
 
-    & $iscc "/DPublishDirectory=$publish" $installer
+    & $iscc "/DPublishDirectory=$publish" "/O$compiled" $installer
     if ($LASTEXITCODE -ne 0) { throw 'Installer-Build fehlgeschlagen.' }
+
+    $result = Publish-CodexInstaller -CompiledInstaller (Join-Path $compiled 'Codex-Konten-Installer.exe') `
+        -DestinationDirectory (Join-Path $root 'artifacts\installer')
+    Write-Output "Installer erstellt: $result"
 }
 finally {
     # Only clean the unique staging directory allocated above.
-    Remove-Item -LiteralPath $publish -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }

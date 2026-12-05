@@ -55,6 +55,40 @@ jobs:
           if (($log -join "`n") -notmatch 'fresh-only\.txt') { throw 'Compiler did not package the fresh fixture' }
           if (($log -join "`n") -match 'legacy-only\.txt') { throw 'Compiler included a stale publish file' }
 
+          . ./scripts/InstallerOutput.ps1
+          $stagedInstaller = Join-Path $out 'Codex-Konten-Installer.exe'
+          $distribution = Join-Path $env:RUNNER_TEMP 'codex-installer-distribution-fixture'
+          New-Item -ItemType Directory -Force -Path $distribution | Out-Null
+          $destination = Join-Path $distribution 'Codex-Konten-Installer.exe'
+          'sentinel previous package' | Set-Content -LiteralPath $destination
+          $oldHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+          $expectedHash = (Get-FileHash -LiteralPath $stagedInstaller -Algorithm SHA256).Hash
+
+          $rejected = $false
+          try {
+            Publish-CodexInstaller -CompiledInstaller (Join-Path $out 'missing.exe') -DestinationDirectory $distribution | Out-Null
+          } catch {
+            if ($_.Exception.Message -notmatch 'kein Installer') { throw }
+            $rejected = $true
+          }
+          if (-not $rejected) { throw 'Missing stage output was accepted' }
+          if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $oldHash) {
+            throw 'Failed build changed the previous artifact'
+          }
+
+          $firstStage = Join-Path $out 'first-publication.exe'
+          Copy-Item -LiteralPath $stagedInstaller -Destination $firstStage
+          $first = Publish-CodexInstaller -CompiledInstaller $firstStage -DestinationDirectory (Join-Path $distribution 'first')
+          $replaced = Publish-CodexInstaller -CompiledInstaller $stagedInstaller -DestinationDirectory $distribution
+          foreach ($path in @($first, $replaced)) {
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw "Unexpected package bytes: $path"
+            }
+          }
+          if ((Get-FileHash -LiteralPath (Join-Path $out 'previous-installer.exe') -Algorithm SHA256).Hash -ne $oldHash) {
+            throw 'Replacement did not preserve the prior artifact in staging'
+          }
+
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@v7
