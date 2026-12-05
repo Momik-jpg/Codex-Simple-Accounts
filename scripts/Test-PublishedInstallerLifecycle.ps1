@@ -111,18 +111,33 @@ Assert-Marker
 Invoke-Package $previous 'install-previous'
 Verify-Installed '1.5.5'
 Assert-Marker
+# Simulate only the old per-user setting that the released installer owns.
+New-ItemProperty -LiteralPath $environmentKey -Name $obsoleteBridge -PropertyType String -Value 'ws://127.0.0.1:47831' -Force | Out-Null
 Invoke-Package $current 'upgrade-current'
 Verify-Installed '1.6.0'
 Assert-Marker
-Write-Host 'v1.5.5 to v1.6.0 upgrade and separate data preservation passed.'
+if ($null -ne (Read-Property $environmentKey $obsoleteBridge)) {
+    throw 'The legacy local bridge value was not removed by upgrade.'
+}
+Write-Host 'v1.5.5 to v1.6.0 upgrade, separate data preservation and legacy-value cleanup passed.'
 
 Remove-Package 'remove-upgraded'
 Assert-Marker
+# Neither installer nor uninstaller may remove a value it does not own.
+$unrelatedValue = 'fixture-preserve-do-not-connect'
+New-ItemProperty -LiteralPath $environmentKey -Name $obsoleteBridge -PropertyType String -Value $unrelatedValue -Force | Out-Null
 Invoke-Package $current 'reinstall-current'
 Verify-Installed '1.6.0'
 Assert-Marker
+if ((Read-Property $environmentKey $obsoleteBridge) -ne $unrelatedValue) {
+    throw 'Reinstall changed an unrelated per-user environment value.'
+}
 Remove-Package 'remove-after-reinstall'
 Assert-Marker
-Write-Host 'Uninstall and reinstall passed; the synthetic data marker survived and autostart was removed.'
+if ((Read-Property $environmentKey $obsoleteBridge) -ne $unrelatedValue) {
+    throw 'Uninstall changed an unrelated per-user environment value.'
+}
+Remove-ItemProperty -LiteralPath $environmentKey -Name $obsoleteBridge -ErrorAction Stop
+Write-Host 'Uninstall and reinstall passed; synthetic data and an unrelated value survived, autostart was removed.'
 
 # No Codex credentials, router execution, or live account switching were tested.
