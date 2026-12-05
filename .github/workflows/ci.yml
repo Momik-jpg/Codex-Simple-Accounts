@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa/emergency-settings]
   pull_request:
     branches: [main]
 
