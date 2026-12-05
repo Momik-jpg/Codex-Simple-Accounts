@@ -88,6 +88,47 @@ public sealed class LimitMonitorTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshAsync_OnlyAnnouncesTheSameWaitOnceUntilLimitsRecover(bool hasNextAccount)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, Encoding.UTF8.GetBytes("synthetic-one"));
+        store.Save(2, Encoding.UTF8.GetBytes("synthetic-two"));
+        var remaining = new Dictionary<int, int> { [1] = 1, [2] = hasNextAccount ? 80 : 0 };
+        var process = new FakeProcessManager { LastAccount = 1, IsRunning = true };
+        using var monitor = new LimitMonitor(paths, store, new FakeProtocolClient(remaining),
+            process, TimeSpan.FromMinutes(9), () => true);
+        var notices = new List<string>();
+        monitor.Notice += (_, message) => notices.Add(message);
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Single(notices);
+
+            remaining.Remove(1);
+            await monitor.RefreshAsync(CancellationToken.None); // A temporary failed read is not a new episode.
+            remaining[1] = 1;
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Single(notices);
+
+            remaining[1] = 40;
+            await monitor.RefreshAsync(CancellationToken.None);
+            remaining[1] = 1;
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Equal(2, notices.Count);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public async Task RefreshAsync_SwitchesWhenWeeklyLimitIsEmpty()
     {

@@ -18,6 +18,7 @@ public sealed class LimitMonitor : IDisposable
     private bool _started;
     private bool _disposed;
     private (int From, int To)? _pendingSwitch;
+    private (int From, int? To)? _lastWaitNotice;
 
     public LimitMonitor(
         AppPaths paths,
@@ -203,6 +204,7 @@ public sealed class LimitMonitor : IDisposable
         _pendingSwitch = null;
         if (!_autoSwitchEnabled())
         {
+            _lastWaitNotice = null;
             return;
         }
 
@@ -211,6 +213,11 @@ public sealed class LimitMonitor : IDisposable
         if (currentAccount is null ||
             !IsFreshExhausted(limitsSnapshot, currentAccount.Value))
         {
+            if (_lastWaitNotice?.From != currentAccount ||
+                (currentAccount is int account && limitsSnapshot.TryGetValue(account, out var limits) && !limits.IsStale))
+            {
+                _lastWaitNotice = null;
+            }
             return;
         }
 
@@ -223,22 +230,34 @@ public sealed class LimitMonitor : IDisposable
 
         if (next is null)
         {
-            Notice?.Invoke(this, "Kein weiteres Konto mit ausreichenden freien Limits.");
+            if (_autoSwitchEnabled())
+            {
+                NotifyWaiting(currentAccount.Value, null, "Kein weiteres Konto mit ausreichenden freien Limits.");
+            }
+            else
+            {
+                _lastWaitNotice = null;
+            }
             return;
         }
 
         bool processRunning = _processManager.IsRunning;
         // The user can turn Auto-Swap off while the candidates are being checked.
-        if (!_autoSwitchEnabled()) return;
+        if (!_autoSwitchEnabled())
+        {
+            _lastWaitNotice = null;
+            return;
+        }
         cancellationToken.ThrowIfCancellationRequested();
 
         if (processRunning)
         {
             _pendingSwitch = (currentAccount.Value, next.Value);
-            Notice?.Invoke(this, $"{_store.DisplayName(next.Value)} startet nach dem Ende der laufenden Antwort.");
+            NotifyWaiting(currentAccount.Value, next.Value, $"{_store.DisplayName(next.Value)} startet nach dem Ende der laufenden Antwort.");
             return;
         }
 
+        _lastWaitNotice = null;
         try
         {
             await _processManager.StartAsync(next.Value, resumeLast: true, cancellationToken);
@@ -252,6 +271,14 @@ public sealed class LimitMonitor : IDisposable
             Notice?.Invoke(this,
                 $"Automatischer Wechsel zu {_store.DisplayName(next.Value)} wurde nicht ausgeführt: {exception.Message}");
         }
+    }
+
+    private void NotifyWaiting(int from, int? to, string message)
+    {
+        var notice = (from, to);
+        if (_lastWaitNotice == notice) return;
+        _lastWaitNotice = notice;
+        Notice?.Invoke(this, message);
     }
 
     private static bool IsFreshExhausted(IReadOnlyDictionary<int, AccountLimits> snapshot, int account) =>
