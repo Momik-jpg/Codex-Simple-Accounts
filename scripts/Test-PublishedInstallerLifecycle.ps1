@@ -20,7 +20,14 @@ $obsoleteBridge = 'CODEX_APP_SERVER_WS_URL'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{52A5EEC2-7834-46B8-9E4B-8AA7648B4D72}_is1'
 
 function Read-Property($Path, $Name) {
-    Get-ItemPropertyValue -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $key = Get-Item -LiteralPath $Path -ErrorAction Stop
+    try {
+        return $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    }
+    finally {
+        $key.Dispose()
+    }
 }
 
 if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $data) -or
