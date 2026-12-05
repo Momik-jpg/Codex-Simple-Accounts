@@ -31,11 +31,20 @@ flowchart LR
 
 ## Installation
 
-1. Unter [Releases](https://github.com/Momik-jpg/Codex-Simple-Accounts/releases) den neusten `Codex-Konten-Installer.exe` herunterladen.
-2. Installer ausführen.
-3. `Codex-Konten` öffnen und Konten hinzufügen.
+Der [Windows-Kandidat v1.6.0](https://github.com/Momik-jpg/Codex-Simple-Accounts/releases/tag/v1.6.0) ist **nicht codesigniert**. Installation, Upgrade, Deinstallation und Kontowechsel sind auf einem echten Windows-PC noch nicht vollständig abgenommen. Für eine erste Beurteilung genügen Quellcode, [CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions) und die [Änderung zur Wiederherstellung beschädigter Einstellungen](https://github.com/Momik-jpg/Codex-Simple-Accounts/pull/4).
 
-Die App benötigt Windows 10 oder 11 und die installierte Codex-Desktop-App.
+Wenn du den Kandidaten bewusst testest:
+
+1. Lade `Codex-Konten-Installer.exe` und `SHA256SUMS.txt` aus den Assets **desselben Releases**. Verwende nicht die ältere Datei mit `previous-` im Namen.
+2. Vergleiche den ausgegebenen Hash mit dem Eintrag für genau diese Datei in `SHA256SUMS.txt`:
+
+   ```powershell
+   Get-FileHash .\Codex-Konten-Installer.exe -Algorithm SHA256
+   ```
+
+3. Bei abweichender Prüfsumme nicht ausführen. Ein übereinstimmender Hash bestätigt die Datei, ersetzt aber weder Codesignatur noch Abnahme. Teste nach den [offenen Windows-Prüfpunkten](https://github.com/Momik-jpg/Codex-Simple-Accounts/issues/6).
+
+Voraussetzungen für die App: Windows 10 oder 11 und Codex Desktop.
 
 ## Sicherheit
 
@@ -44,13 +53,13 @@ Die App benötigt Windows 10 oder 11 und die installierte Codex-Desktop-App.
 - Beim Wechsel wird `~/.codex/auth.json` atomar durch die ausgewählte lokale Anmeldung ersetzt.
 - Der Quellcode enthält keine Kontodaten oder Zugangsschlüssel.
 
-Vor der Installation eines Releases kann die SHA-256-Prüfsumme in den Release Notes verglichen werden.
+Die Prüfsumme für den veröffentlichten Installer steht in dessen GitHub-Release. Prüfsummen aus lokalen Build-Notizen können zu einem anderen Kandidaten gehören.
 
 ## Selber bauen
 
 Voraussetzungen:
 
-- .NET 9 SDK
+- .NET 9 SDK (Stand des jetzigen Quellcodes; [nicht mehr unterstützt](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core))
 - Inno Setup 6
 
 ```powershell
