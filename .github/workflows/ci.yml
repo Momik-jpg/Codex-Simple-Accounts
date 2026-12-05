@@ -117,6 +117,28 @@ jobs:
             }
           }
 
+          # Keep all PE sections intact while removing one byte of the actual
+          # compiled Inno payload; the old PE-only guard accepts this fixture.
+          Assert-CodexInstallerPayload -Path $stagedInstaller
+          $minimumSize = [CodexInstallerPayload]::ReadDeclaredLength($stagedInstaller)
+          $missingPayload = Join-Path $out 'truncated-inno-fixture.exe'
+          Copy-Item -LiteralPath $stagedInstaller -Destination $missingPayload
+          $stream = [System.IO.File]::OpenWrite($missingPayload)
+          try { $stream.SetLength($minimumSize - 1) } finally { $stream.Dispose() }
+          Assert-CodexInstallerHeader -Path $missingPayload
+          $rejected = $false
+          try {
+            Publish-CodexInstaller -CompiledInstaller $missingPayload -DestinationDirectory $distribution | Out-Null
+          } catch {
+            if ($_.Exception.Message -notmatch 'unvollständige Inno-Setup-Daten') { throw }
+            $rejected = $true
+          }
+          if (-not $rejected) { throw 'The incomplete Inno payload passed publication' }
+          if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $oldHash) {
+            throw 'The incomplete Inno payload changed the previous artifact'
+          }
+          Write-Output 'Rejected a real Inno fixture with a truncated embedded payload and intact PE sections.'
+
           $firstStage = Join-Path $out 'first-publication.exe'
           Copy-Item -LiteralPath $stagedInstaller -Destination $firstStage
           $first = Publish-CodexInstaller -CompiledInstaller $firstStage -DestinationDirectory (Join-Path $distribution 'first')

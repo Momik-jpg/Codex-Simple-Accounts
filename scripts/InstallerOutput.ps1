@@ -47,6 +47,19 @@ function Assert-CodexInstallerHeader {
     }
 }
 
+function Assert-CodexInstallerPayload {
+    param([Parameter(Mandatory)][string] $Path)
+
+    if (-not ('CodexInstallerPayload' -as [type])) {
+        $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'InstallerPayload.cs') -Raw -ErrorAction Stop
+        Add-Type -TypeDefinition $source -ErrorAction Stop
+    }
+    $minimumLength = [CodexInstallerPayload]::ReadDeclaredLength($Path)
+    if ((Get-Item -LiteralPath $Path -ErrorAction Stop).Length -lt $minimumLength) {
+        throw 'Der kompilierte Installer enthält unvollständige Inno-Setup-Daten.'
+    }
+}
+
 function Publish-CodexInstaller {
     param(
         [Parameter(Mandatory)][string] $CompiledInstaller,
@@ -59,6 +72,7 @@ function Publish-CodexInstaller {
     }
 
     Assert-CodexInstallerHeader -Path $CompiledInstaller
+    Assert-CodexInstallerPayload -Path $CompiledInstaller
     $expectedHash = (Get-FileHash -LiteralPath $CompiledInstaller -Algorithm SHA256 -ErrorAction Stop).Hash
     $null = [System.IO.Directory]::CreateDirectory($DestinationDirectory)
     $destination = Join-Path $DestinationDirectory 'Codex-Konten-Installer.exe'
