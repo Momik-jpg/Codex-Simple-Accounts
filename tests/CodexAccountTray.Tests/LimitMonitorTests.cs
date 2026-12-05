@@ -106,6 +106,93 @@ public sealed class LimitMonitorTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RefreshAsync_DoesNotSwitchBasedOnStaleLimits(int failedAccount)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, Encoding.UTF8.GetBytes("synthetic-one"));
+        store.Save(2, Encoding.UTF8.GetBytes("synthetic-two"));
+        var remaining = new Dictionary<int, int> { [1] = failedAccount == 1 ? 1 : 40, [2] = 80 };
+        var process = new FakeProcessManager { LastAccount = 1 };
+        bool enabled = false;
+        using var monitor = new LimitMonitor(paths, store, new FakeProtocolClient(remaining), process,
+            TimeSpan.FromMinutes(9), () => enabled);
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+            remaining[1] = 1;
+            remaining.Remove(failedAccount);
+            enabled = true;
+
+            await monitor.RefreshAsync(CancellationToken.None);
+
+            Assert.True(monitor.Current[failedAccount].IsStale);
+            Assert.Null(process.StartedAccount);
+
+            remaining[failedAccount] = failedAccount == 1 ? 1 : 80;
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Equal(2, process.StartedAccount);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("unchanged", 2)]
+    [InlineData("disabled", null)]
+    [InlineData("stale", null)]
+    [InlineData("different account", null)]
+    public async Task ProcessExit_RevalidatesTheQueuedSwitch(string change, int? target)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, Encoding.UTF8.GetBytes("synthetic-one"));
+        store.Save(2, Encoding.UTF8.GetBytes("synthetic-two"));
+        var remaining = new Dictionary<int, int> { [1] = 1, [2] = 80 };
+        var process = new FakeProcessManager { LastAccount = 1, IsRunning = true };
+        bool enabled = true;
+        using var monitor = new LimitMonitor(paths, store, new FakeProtocolClient(remaining), process,
+            TimeSpan.FromMinutes(9), () => enabled);
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Null(process.StartedAccount);
+
+            if (change == "disabled")
+            {
+                enabled = false;
+            }
+            else if (change == "stale")
+            {
+                remaining.Remove(2);
+                await monitor.RefreshAsync(CancellationToken.None);
+                Assert.True(monitor.Current[2].IsStale);
+            }
+            else if (change == "different account")
+            {
+                process.LastAccount = 2;
+            }
+
+            process.IsRunning = false;
+            process.RaiseProcessExited();
+
+            Assert.Equal(target, process.StartedAccount);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public async Task RefreshAsync_KeepsProbeCacheButRemovesPlaintextCredential()
     {
