@@ -53,6 +53,41 @@ public sealed class LimitMonitorTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshAsync_DoesNotStartOrQueueIfDisabledDuringEligibilityChecks(bool running)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, Encoding.UTF8.GetBytes("synthetic-one"));
+        store.Save(2, Encoding.UTF8.GetBytes("synthetic-two"));
+        var protocol = new FakeProtocolClient(new Dictionary<int, int> { [1] = 1, [2] = 80 });
+        var process = new FakeProcessManager { LastAccount = 1, IsRunning = running };
+        int checks = 0;
+        bool enabledAgain = false;
+        using var monitor = new LimitMonitor(paths, store, protocol, process,
+            TimeSpan.FromMinutes(9), () => enabledAgain || checks++ == 0);
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Equal(2, checks);
+            Assert.Null(process.StartedAccount);
+
+            // Re-enabling later must not revive a decision made while Auto-Swap was disabled.
+            enabledAgain = true;
+            process.IsRunning = false;
+            process.RaiseProcessExited();
+            Assert.Null(process.StartedAccount);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public async Task RefreshAsync_SwitchesWhenWeeklyLimitIsEmpty()
     {

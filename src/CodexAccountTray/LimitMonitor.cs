@@ -227,7 +227,12 @@ public sealed class LimitMonitor : IDisposable
             return;
         }
 
-        if (_processManager.IsRunning)
+        bool processRunning = _processManager.IsRunning;
+        // The user can turn Auto-Swap off while the candidates are being checked.
+        if (!_autoSwitchEnabled()) return;
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (processRunning)
         {
             _pendingSwitch = (currentAccount.Value, next.Value);
             Notice?.Invoke(this, $"{_store.DisplayName(next.Value)} startet nach dem Ende der laufenden Antwort.");
