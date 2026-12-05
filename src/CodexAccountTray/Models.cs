@@ -6,7 +6,7 @@ public sealed record RateLimitWindow(int UsedPercent, long? ResetsAt, long? Wind
 
     public bool RequiresSwitch => RemainingPercent <= 1;
 
-    public static int RemainingFromUsed(int used) => Math.Clamp(100 - used, 0, 100);
+    public static int RemainingFromUsed(int used) => 100 - Math.Clamp(used, 0, 100);
 }
 
 public sealed record AccountLimits(

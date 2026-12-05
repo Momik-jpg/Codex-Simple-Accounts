@@ -79,7 +79,12 @@ internal static class Program
                 int used = int.TryParse(Environment.GetEnvironmentVariable("FAKE_CODEX_USED_PERCENT"), out int parsed)
                     ? parsed
                     : 99;
-                Console.WriteLine($"{{\"id\":2,\"result\":{{\"rateLimits\":{{\"primary\":{{\"usedPercent\":{used},\"resetsAt\":1893456000,\"windowDurationMins\":300}},\"secondary\":{{\"usedPercent\":40,\"resetsAt\":1894060800,\"windowDurationMins\":10080}}}}}}}}");
+                if (args.Contains("--fixture-negative-usage"))
+                {
+                    used = int.MinValue;
+                }
+                string reset = args.Contains("--fixture-oversized-reset") ? "9223372036854775808" : "1893456000";
+                Console.WriteLine($"{{\"id\":2,\"result\":{{\"rateLimits\":{{\"primary\":{{\"usedPercent\":{used},\"resetsAt\":{reset},\"windowDurationMins\":300}},\"secondary\":{{\"usedPercent\":40,\"resetsAt\":1894060800,\"windowDurationMins\":10080}}}}}}}}");
             }
         }
     }

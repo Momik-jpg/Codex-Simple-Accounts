@@ -115,6 +115,11 @@ public sealed class CodexProtocolClient : ICodexProtocolClient
         }
 
         int used = window.GetProperty("usedPercent").GetInt32();
+        if (used < 0)
+        {
+            throw new InvalidDataException("Codex meldete einen negativen Limitverbrauch.");
+        }
+
         long? resetsAt = ReadNullableInt64(window, "resetsAt");
         long? duration = ReadNullableInt64(window, "windowDurationMins");
         return new RateLimitWindow(used, resetsAt, duration);
@@ -123,8 +128,9 @@ public sealed class CodexProtocolClient : ICodexProtocolClient
     private static long? ReadNullableInt64(JsonElement parent, string propertyName)
     {
         return parent.TryGetProperty(propertyName, out JsonElement value) &&
-               value.ValueKind == JsonValueKind.Number
-            ? value.GetInt64()
+               value.ValueKind == JsonValueKind.Number &&
+               value.TryGetInt64(out long number)
+            ? number
             : null;
     }
 }

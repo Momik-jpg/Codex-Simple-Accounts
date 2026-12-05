@@ -15,6 +15,15 @@ public sealed class LimitTextFormatterTests
         Assert.Equal("5 h: 73 % frei · neu 02.01. 16:20", text);
     }
 
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    public void UnrepresentableResetTimeKeepsTheRemainingPercentage(long epoch)
+    {
+        var window = new RateLimitWindow(27, epoch, 300);
+        Assert.Equal("5 h: 73 % frei", LimitTextFormatter.Format(window, "5 h", TimeZoneInfo.Utc));
+    }
+
     [Fact]
     public void FormatWithoutData_ShowsUnavailable()
     {
