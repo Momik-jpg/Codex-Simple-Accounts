@@ -9,6 +9,11 @@ public sealed record AppSettings(string ProjectFolder, bool AutoSwitchEnabled = 
     public string RouterEffort { get; init; } = "auto";
     public int RouterMaxSubagents { get; init; } = 2;
 
+    // Preserve newer settings while an older tray app updates a known field.
+    // They remain opaque and are not used to control this version.
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? FutureFields { get; init; }
+
     [JsonIgnore]
     public TaskRouterPreferences RouterPreferences =>
         new TaskRouterPreferences(RouterProfile, RouterEffort, RouterMaxSubagents).Normalize();

@@ -126,6 +126,40 @@ public sealed class AppSettingsStoreTests
     }
 
     [Fact]
+    public void UpdatingAutoSwitchKeepsUnknownSettingsFromNewerVersions()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string file = Path.Combine(root, "settings.json");
+            const string json = """
+                {"ProjectFolder":"C:/Fiktiv","AutoSwitchEnabled":true,
+                 "FuturePreferences":{"Modes":["fictitious",null],"Enabled":false},
+                 "FutureValue":null,"FutureNumber":123}
+                """;
+            File.WriteAllText(file, json);
+            var store = new AppSettingsStore(new AppPaths(root));
+
+            store.Save(store.Load() with { AutoSwitchEnabled = false });
+
+            using var original = System.Text.Json.JsonDocument.Parse(json);
+            using var updated = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            Assert.False(updated.RootElement.GetProperty("AutoSwitchEnabled").GetBoolean());
+            foreach (string field in new[] { "FuturePreferences", "FutureValue", "FutureNumber" })
+            {
+                Assert.True(System.Text.Json.JsonElement.DeepEquals(
+                    original.RootElement.GetProperty(field), updated.RootElement.GetProperty(field)));
+            }
+            Assert.Empty(Directory.GetFiles(root, "*.corrupt-*"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void Load_OldSettings_DefaultsAutoSwitchToFalse()
     {
         string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
