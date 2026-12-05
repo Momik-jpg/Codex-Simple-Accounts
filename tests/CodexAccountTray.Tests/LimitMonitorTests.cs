@@ -163,6 +163,52 @@ public sealed class LimitMonitorTests
         }
     }
 
+    [Fact]
+    public async Task Dispose_CancelsInFlightRefreshWithoutDisposingItsSemaphore()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, Encoding.UTF8.GetBytes("synthetic-account"));
+        var protocol = new BlockingProtocolClient();
+        var process = new FakeProcessManager { LastAccount = 1 };
+        using var monitor = new LimitMonitor(paths, store, protocol, process, TimeSpan.FromMinutes(9), () => false);
+
+        try
+        {
+            int updates = 0;
+            monitor.LimitsUpdated += (_, _) => updates++;
+            Task refresh = monitor.RefreshAsync(CancellationToken.None);
+            await protocol.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            monitor.Dispose();
+            protocol.Release.TrySetResult();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
+            await monitor.RefreshAsync(CancellationToken.None);
+            Assert.Equal(0, updates);
+            Assert.False(File.Exists(Path.Combine(root, "Probe", "1", "auth.json")));
+            Assert.Null(process.StartedAccount);
+        }
+        finally
+        {
+            protocol.Release.TrySetResult();
+            Directory.Delete(root, true);
+        }
+    }
+
+    private sealed class BlockingProtocolClient : ICodexProtocolClient
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<AccountLimits> ReadLimitsAsync(string codexHome, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new AccountLimits(null, null, DateTimeOffset.UtcNow);
+        }
+    }
+
     private sealed class FakeProtocolClient(
         IReadOnlyDictionary<int, int> primaryRemaining,
         IReadOnlyDictionary<int, int>? secondaryRemaining = null) : ICodexProtocolClient

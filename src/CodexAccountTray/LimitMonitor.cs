@@ -12,7 +12,10 @@ public sealed class LimitMonitor : IDisposable
     private readonly Func<bool> _autoSwitchEnabled;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly Dictionary<int, AccountLimits> _current = [];
-    private CancellationTokenSource? _runCancellation;
+    private readonly object _lifecycle = new();
+    private readonly CancellationTokenSource _shutdown = new();
+    private bool _started;
+    private bool _disposed;
     private int? _pendingAccount;
 
     public LimitMonitor(
@@ -40,17 +43,33 @@ public sealed class LimitMonitor : IDisposable
 
     public void Start()
     {
-        if (_runCancellation is not null)
+        CancellationToken token;
+        lock (_lifecycle)
         {
-            return;
+            if (_started || _disposed)
+            {
+                return;
+            }
+            _started = true;
+            token = _shutdown.Token;
         }
-
-        _runCancellation = new CancellationTokenSource();
-        _ = RunAsync(_runCancellation.Token);
+        _ = RunAsync(token);
     }
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        CancellationTokenSource operation;
+        lock (_lifecycle)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+        }
+        using var linkedCancellation = operation;
+        cancellationToken = linkedCancellation.Token;
+
         if (!await _refreshGate.WaitAsync(0, cancellationToken))
         {
             return;
@@ -72,7 +91,9 @@ public sealed class LimitMonitor : IDisposable
 
                 try
                 {
-                    _current[account] = await ReadAccountAsync(account, cancellationToken);
+                    AccountLimits latest = await ReadAccountAsync(account, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _current[account] = latest;
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
@@ -83,6 +104,7 @@ public sealed class LimitMonitor : IDisposable
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             LimitsUpdated?.Invoke(this, EventArgs.Empty);
             await ApplySwitchRuleAsync(cancellationToken);
         }
@@ -94,10 +116,20 @@ public sealed class LimitMonitor : IDisposable
 
     public void Dispose()
     {
+        lock (_lifecycle)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+        }
         _processManager.ProcessExited -= OnProcessExited;
-        _runCancellation?.Cancel();
-        _runCancellation?.Dispose();
-        _refreshGate.Dispose();
+        _shutdown.Cancel();
+        _shutdown.Dispose();
+
+        // Refresh continuations must still release the semaphore. It uses no
+        // wait handle (and therefore no unmanaged resources) in this monitor.
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -137,14 +169,14 @@ public sealed class LimitMonitor : IDisposable
         byte[] credential = _store.Load(account);
         try
         {
-            await File.WriteAllBytesAsync(authFile, credential, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(credential);
-        }
-        try
-        {
+            try
+            {
+                await File.WriteAllBytesAsync(authFile, credential, cancellationToken);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(credential);
+            }
             AccountLimits limits = await _protocol.ReadLimitsAsync(probeHome, cancellationToken);
             if (File.Exists(authFile))
             {
@@ -163,6 +195,7 @@ public sealed class LimitMonitor : IDisposable
 
     private async Task ApplySwitchRuleAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!_autoSwitchEnabled())
         {
             return;
@@ -215,6 +248,15 @@ public sealed class LimitMonitor : IDisposable
 
     private async void OnProcessExited(object? sender, EventArgs eventArgs)
     {
+        CancellationToken token;
+        lock (_lifecycle)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            token = _shutdown.Token;
+        }
         int? next = _pendingAccount;
         _pendingAccount = null;
         if (next is null)
@@ -224,7 +266,11 @@ public sealed class LimitMonitor : IDisposable
 
         try
         {
-            await _processManager.StartAsync(next.Value, resumeLast: true, CancellationToken.None);
+            token.ThrowIfCancellationRequested();
+            await _processManager.StartAsync(next.Value, resumeLast: true, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
         }
         catch (Exception exception)
         {
