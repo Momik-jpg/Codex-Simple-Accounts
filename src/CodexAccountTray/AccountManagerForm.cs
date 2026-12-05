@@ -97,6 +97,7 @@ public sealed class AccountManagerForm : Form
         {
             RebuildAccountCards(accounts);
         }
+        var limitsSnapshot = _monitor.Current;
         foreach (int account in accounts)
         {
             bool loggedIn = _accountStore.IsLoggedIn(account);
@@ -116,7 +117,7 @@ public sealed class AccountManagerForm : Form
             _startButtons[account].Enabled = loggedIn && !_processManager.IsRunning &&
                                              _processManager.PendingAccount is null && !accountActivity;
 
-            _monitor.Current.TryGetValue(account, out AccountLimits? limits);
+            limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
             string stale = limits?.IsStale == true ? "  · veraltet" : string.Empty;
             _limitLabels[account].Text =
                 LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + Environment.NewLine +

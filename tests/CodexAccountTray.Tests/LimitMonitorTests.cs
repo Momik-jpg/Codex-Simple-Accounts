@@ -196,6 +196,87 @@ public sealed class LimitMonitorTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refresh_PublishesOnlyACompleteSnapshot(bool cancel)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, Encoding.UTF8.GetBytes("synthetic-one"));
+        store.Save(2, Encoding.UTF8.GetBytes("synthetic-two"));
+        var protocol = new SnapshotProtocolClient();
+        using var monitor = new LimitMonitor(paths, store, protocol, new FakeProcessManager(),
+            TimeSpan.FromMinutes(9), () => false);
+        using var cancellation = new CancellationTokenSource();
+        Task? inFlight = null;
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+            var first = monitor.Current;
+            Assert.Equal(10, first[1].Primary!.UsedPercent);
+            Assert.Equal(20, first[2].Primary!.UsedPercent);
+
+            protocol.BlockSecond = true;
+            inFlight = monitor.RefreshAsync(cancellation.Token);
+            await protocol.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Same(first, monitor.Current);
+            Assert.Equal(10, first[1].Primary!.UsedPercent);
+            Assert.Equal(20, first[2].Primary!.UsedPercent);
+
+            if (cancel)
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => inFlight.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Same(first, monitor.Current);
+            }
+            else
+            {
+                protocol.Release.TrySetResult();
+                await inFlight.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.NotSame(first, monitor.Current);
+                Assert.Equal(40, monitor.Current[1].Primary!.UsedPercent);
+                Assert.Equal(50, monitor.Current[2].Primary!.UsedPercent);
+            }
+
+            Assert.Equal(10, first[1].Primary!.UsedPercent);
+            Assert.Equal(20, first[2].Primary!.UsedPercent);
+        }
+        finally
+        {
+            protocol.Release.TrySetResult();
+            if (inFlight is not null)
+            {
+                try { await inFlight.WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (OperationCanceledException) { }
+            }
+            Directory.Delete(root, true);
+        }
+    }
+
+    private sealed class SnapshotProtocolClient : ICodexProtocolClient
+    {
+        public bool BlockSecond { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<AccountLimits> ReadLimitsAsync(string codexHome, CancellationToken cancellationToken)
+        {
+            int account = int.Parse(Path.GetFileName(codexHome));
+            if (BlockSecond && account == 2)
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+
+            int used = (BlockSecond ? 30 : 0) + 10 * account;
+            return new AccountLimits(new RateLimitWindow(used, null, 300), null, DateTimeOffset.UtcNow);
+        }
+    }
+
     private sealed class BlockingProtocolClient : ICodexProtocolClient
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

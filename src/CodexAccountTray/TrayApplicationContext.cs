@@ -158,9 +158,10 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         }
         _menu.Items.Add(new ToolStripSeparator());
 
+        var limitsSnapshot = _monitor.Current;
         foreach (int account in _accountStore.AccountNumbers)
         {
-            _menu.Items.Add(CreateAccountItem(account));
+            _menu.Items.Add(CreateAccountItem(account, limitsSnapshot));
         }
         bool accountActivity = _taskRouterActivity.IsBusy;
         var addAccount = new ToolStripMenuItem("Konto hinzufügen")
@@ -242,13 +243,13 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         _menu.Items.Add(exit);
     }
 
-    private ToolStripMenuItem CreateAccountItem(int account)
+    private ToolStripMenuItem CreateAccountItem(int account, IReadOnlyDictionary<int, AccountLimits> limitsSnapshot)
     {
         bool accountActivity = _taskRouterActivity.IsBusy;
         bool loggedIn = _accountStore.IsLoggedIn(account);
         bool active = _processManager.ActiveAccount == account;
         bool pending = _processManager.PendingAccount == account;
-        _monitor.Current.TryGetValue(account, out AccountLimits? limits);
+        limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
         string status = pending
             ? "ChatGPT wird neu gestartet"
             : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";

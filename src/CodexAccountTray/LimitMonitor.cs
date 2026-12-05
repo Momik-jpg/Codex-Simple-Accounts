@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 
 namespace CodexAccountTray;
@@ -11,7 +12,7 @@ public sealed class LimitMonitor : IDisposable
     private readonly TimeSpan _interval;
     private readonly Func<bool> _autoSwitchEnabled;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private readonly Dictionary<int, AccountLimits> _current = [];
+    private FrozenDictionary<int, AccountLimits> _current = FrozenDictionary<int, AccountLimits>.Empty;
     private readonly object _lifecycle = new();
     private readonly CancellationTokenSource _shutdown = new();
     private bool _started;
@@ -35,7 +36,7 @@ public sealed class LimitMonitor : IDisposable
         _processManager.ProcessExited += OnProcessExited;
     }
 
-    public IReadOnlyDictionary<int, AccountLimits> Current => _current;
+    public IReadOnlyDictionary<int, AccountLimits> Current => Volatile.Read(ref _current);
 
     public event EventHandler? LimitsUpdated;
 
@@ -81,11 +82,12 @@ public sealed class LimitMonitor : IDisposable
             {
                 control.SynchronizeActiveAccount();
             }
+            var previousSnapshot = Current;
+            var refreshed = new Dictionary<int, AccountLimits>();
             foreach (int account in _store.AccountNumbers)
             {
                 if (!_store.IsLoggedIn(account))
                 {
-                    _current.Remove(account);
                     continue;
                 }
 
@@ -93,18 +95,20 @@ public sealed class LimitMonitor : IDisposable
                 {
                     AccountLimits latest = await ReadAccountAsync(account, cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
-                    _current[account] = latest;
+                    refreshed[account] = latest;
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    if (_current.TryGetValue(account, out AccountLimits? previous))
+                    if (previousSnapshot.TryGetValue(account, out AccountLimits? previous))
                     {
-                        _current[account] = previous with { IsStale = true };
+                        refreshed[account] = previous with { IsStale = true };
                     }
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            // Readers must see a whole refresh, not individual in-flight writes.
+            Volatile.Write(ref _current, refreshed.ToFrozenDictionary());
             LimitsUpdated?.Invoke(this, EventArgs.Empty);
             await ApplySwitchRuleAsync(cancellationToken);
         }
@@ -201,9 +205,10 @@ public sealed class LimitMonitor : IDisposable
             return;
         }
 
+        var limitsSnapshot = Current;
         int? currentAccount = _processManager.ActiveAccount ?? _processManager.LastAccount;
         if (currentAccount is null ||
-            !_current.TryGetValue(currentAccount.Value, out AccountLimits? currentLimits) ||
+            !limitsSnapshot.TryGetValue(currentAccount.Value, out AccountLimits? currentLimits) ||
             !currentLimits.RequiresSwitch)
         {
             return;
@@ -214,7 +219,7 @@ public sealed class LimitMonitor : IDisposable
             _store.AccountNumbers.Select(account => new AccountAvailability(
                 account,
                 _store.IsLoggedIn(account),
-                _current.TryGetValue(account, out AccountLimits? limits)
+                limitsSnapshot.TryGetValue(account, out AccountLimits? limits)
                     ? limits.AvailablePrimaryPercent
                     : 0)));
 
