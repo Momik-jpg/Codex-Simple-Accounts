@@ -78,7 +78,8 @@ jobs:
 
           $invalidFixtures = @(
             (Join-Path $out 'text-instead-of-setup.exe'),
-            (Join-Path $out 'invalid-pe-offset.exe')
+            (Join-Path $out 'invalid-pe-offset.exe'),
+            (Join-Path $out 'truncated-after-pe.exe')
           )
           Set-Content -LiteralPath $invalidFixtures[0] -Value ('Nicht ausführbar' * 8)
           $badOffset = [byte[]]::new(128)
@@ -86,6 +87,12 @@ jobs:
           $badOffset[1] = 0x5a
           [BitConverter]::GetBytes([uint32]::MaxValue).CopyTo($badOffset, 0x3c)
           [System.IO.File]::WriteAllBytes($invalidFixtures[1], $badOffset)
+          $truncated = [byte[]]::new(128)
+          $truncated[0] = 0x4d
+          $truncated[1] = 0x5a
+          [BitConverter]::GetBytes([uint32] 64).CopyTo($truncated, 0x3c)
+          [BitConverter]::GetBytes([uint32] 0x00004550).CopyTo($truncated, 64)
+          [System.IO.File]::WriteAllBytes($invalidFixtures[2], $truncated)
           foreach ($invalid in $invalidFixtures) {
             $rejected = $false
             try {

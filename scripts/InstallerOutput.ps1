@@ -9,11 +9,24 @@ function Assert-CodexInstallerHeader {
         }
         $reader.BaseStream.Position = 0x3c
         $signatureOffset = $reader.ReadUInt32()
-        if ($signatureOffset -lt 64 -or ([long] $signatureOffset + 4) -gt $reader.BaseStream.Length) {
+        $optionalHeaderOffset = [long] $signatureOffset + 24 # signature + COFF header
+        if ($signatureOffset -lt 64 -or $optionalHeaderOffset -gt $reader.BaseStream.Length) {
             throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
         }
         $reader.BaseStream.Position = $signatureOffset
         if ($reader.ReadUInt32() -ne 0x00004550) {
+            throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
+        }
+        $reader.BaseStream.Position = [long] $signatureOffset + 6
+        $numberOfSections = $reader.ReadUInt16()
+        $reader.BaseStream.Position = [long] $signatureOffset + 20
+        $optionalHeaderSize = $reader.ReadUInt16()
+        $sectionTableEnd = $optionalHeaderOffset + $optionalHeaderSize + [long] $numberOfSections * 40
+        if ($optionalHeaderSize -lt 2 -or $numberOfSections -eq 0 -or $sectionTableEnd -gt $reader.BaseStream.Length) {
+            throw 'Der kompilierte Installer hat einen unvollständigen PE-Kopf.'
+        }
+        $reader.BaseStream.Position = $optionalHeaderOffset
+        if ($reader.ReadUInt16() -notin @(0x010b, 0x020b)) {
             throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
         }
     }
