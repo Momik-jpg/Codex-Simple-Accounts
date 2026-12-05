@@ -59,7 +59,7 @@ Die Prüfsumme für den veröffentlichten Installer steht in dessen GitHub-Relea
 
 Voraussetzungen:
 
-- .NET 9 SDK (Stand des jetzigen Quellcodes; [nicht mehr unterstützt](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core))
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) für den aktuellen Quellstand. Diese Umstellung verändert den bereits veröffentlichten Windows-Kandidaten nicht.
 - Inno Setup 6
 
 ```powershell
