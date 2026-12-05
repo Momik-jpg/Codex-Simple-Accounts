@@ -4,6 +4,81 @@ namespace CodexAccountTray.Tests;
 
 public sealed class AppSettingsStoreTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Save_DoesNotReuseAnExistingLegacyTemporaryPath(bool legacyPathIsDirectory)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string legacyPath = Path.Combine(root, "settings.json.tmp");
+        string marker = legacyPathIsDirectory ? Path.Combine(legacyPath, "keep.txt") : legacyPath;
+        try
+        {
+            if (legacyPathIsDirectory) Directory.CreateDirectory(legacyPath);
+            File.WriteAllText(marker, "preserve this");
+            var store = new AppSettingsStore(new AppPaths(root));
+
+            store.Save(new AppSettings(@"C:\Project", true));
+
+            Assert.Equal("preserve this", File.ReadAllText(marker));
+            Assert.Equal(@"C:\Project", store.Load().ProjectFolder);
+            Assert.Empty(Directory.GetFiles(root, "settings.json.*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Save_FailedFinalMoveRemovesOnlyTheNewStagingFile()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
+        string destination = Path.Combine(root, "settings.json");
+        Directory.CreateDirectory(destination);
+        string marker = Path.Combine(destination, "keep.txt");
+        File.WriteAllText(marker, "preserve this");
+        try
+        {
+            var store = new AppSettingsStore(new AppPaths(root));
+            Assert.NotNull(Record.Exception(() => store.Save(new AppSettings(@"C:\Project"))));
+            Assert.Equal("preserve this", File.ReadAllText(marker));
+            Assert.Empty(Directory.GetFiles(root, "settings.json*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Save_ExistingReadersKeepTheOldSnapshotAndNewReadersSeeTheNewOne()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new AppSettingsStore(new AppPaths(root));
+            store.Save(new AppSettings(@"C:\Before", false));
+            using var original = File.Open(Path.Combine(root, "settings.json"), FileMode.Open,
+                FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(original);
+
+            store.Save(new AppSettings(@"C:\After", true));
+
+            var before = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(reader.ReadToEnd());
+            Assert.NotNull(before);
+            Assert.Equal(@"C:\Before", before.ProjectFolder);
+            Assert.False(before.AutoSwitchEnabled);
+            Assert.Equal(@"C:\After", store.Load().ProjectFolder);
+            Assert.True(store.Load().AutoSwitchEnabled);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public void SaveAndLoad_RestoresProjectFolder()
     {
