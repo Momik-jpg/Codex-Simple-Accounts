@@ -1,3 +1,27 @@
+function Assert-CodexInstallerHeader {
+    param([Parameter(Mandatory)][string] $Path)
+
+    # A basic PE signature sanity check, not Windows validation or signing.
+    $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($Path))
+    try {
+        if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) {
+            throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
+        }
+        $reader.BaseStream.Position = 0x3c
+        $signatureOffset = $reader.ReadUInt32()
+        if ($signatureOffset -lt 64 -or ([long] $signatureOffset + 4) -gt $reader.BaseStream.Length) {
+            throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
+        }
+        $reader.BaseStream.Position = $signatureOffset
+        if ($reader.ReadUInt32() -ne 0x00004550) {
+            throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
+        }
+    }
+    finally {
+        $reader.Dispose()
+    }
+}
+
 function Publish-CodexInstaller {
     param(
         [Parameter(Mandatory)][string] $CompiledInstaller,
@@ -9,7 +33,9 @@ function Publish-CodexInstaller {
         throw 'Im aktuellen Build wurde kein Installer erstellt.'
     }
 
-    $null = New-Item -ItemType Directory -Path $DestinationDirectory -Force
+    Assert-CodexInstallerHeader -Path $CompiledInstaller
+    $expectedHash = (Get-FileHash -LiteralPath $CompiledInstaller -Algorithm SHA256 -ErrorAction Stop).Hash
+    $null = [System.IO.Directory]::CreateDirectory($DestinationDirectory)
     $destination = Join-Path $DestinationDirectory 'Codex-Konten-Installer.exe'
     if ([System.IO.File]::Exists($destination)) {
         # Both files are staged beneath artifacts on the same volume.
@@ -21,5 +47,12 @@ function Publish-CodexInstaller {
         [System.IO.File]::Move($CompiledInstaller, $destination)
     }
 
-    return $destination
+    $publishedHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($publishedHash -ne $expectedHash) {
+        throw 'Der SHA-256-Wert des Installer-Ziels stimmt nicht mit diesem Build überein.'
+    }
+    return [pscustomobject] @{
+        Path = $destination
+        Sha256 = $expectedHash
+    }
 }

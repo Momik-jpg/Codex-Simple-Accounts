@@ -66,7 +66,7 @@ Voraussetzungen:
 .\build.ps1
 ```
 
-Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt. Verwende `build.ps1`: Jeder Build packt nur Dateien aus einem neuen Zwischenordner; frühere Publish-Dateien bleiben unberührt. Der vollständige Installer ersetzt eine vorhandene Datei unter `artifacts/installer` erst nach erfolgreicher Kompilierung.
+Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt. Verwende `build.ps1`: Jeder Build packt nur Dateien aus einem neuen Zwischenordner; frühere Publish-Dateien bleiben unberührt. Der vollständige Installer ersetzt eine vorhandene Datei unter `artifacts/installer` erst nach erfolgreicher Kompilierung. Ein unplausibler Windows-EXE-Kopf wird vor dem Ersetzen abgewiesen. Der Build vergleicht danach den SHA-256-Wert der Zieldatei mit dem kompilierten Installer und gibt ihn aus. Das prüft die Dateiübernahme, nicht die Signatur oder Installation.
 
 ## Tests
 

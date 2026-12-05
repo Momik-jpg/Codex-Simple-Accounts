@@ -76,13 +76,38 @@ jobs:
             throw 'Failed build changed the previous artifact'
           }
 
+          $invalidFixtures = @(
+            (Join-Path $out 'text-instead-of-setup.exe'),
+            (Join-Path $out 'invalid-pe-offset.exe')
+          )
+          Set-Content -LiteralPath $invalidFixtures[0] -Value ('Nicht ausführbar' * 8)
+          $badOffset = [byte[]]::new(128)
+          $badOffset[0] = 0x4d
+          $badOffset[1] = 0x5a
+          [BitConverter]::GetBytes([uint32]::MaxValue).CopyTo($badOffset, 0x3c)
+          [System.IO.File]::WriteAllBytes($invalidFixtures[1], $badOffset)
+          foreach ($invalid in $invalidFixtures) {
+            $rejected = $false
+            try {
+              Publish-CodexInstaller -CompiledInstaller $invalid -DestinationDirectory $distribution | Out-Null
+            } catch {
+              if ($_.Exception.Message -notmatch 'PE-Kopf') { throw }
+              $rejected = $true
+            }
+            if (-not $rejected) { throw "Malformed binary was accepted: $invalid" }
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $oldHash) {
+              throw 'Malformed compiler output changed the previous artifact'
+            }
+          }
+
           $firstStage = Join-Path $out 'first-publication.exe'
           Copy-Item -LiteralPath $stagedInstaller -Destination $firstStage
           $first = Publish-CodexInstaller -CompiledInstaller $firstStage -DestinationDirectory (Join-Path $distribution 'first')
           $replaced = Publish-CodexInstaller -CompiledInstaller $stagedInstaller -DestinationDirectory $distribution
-          foreach ($path in @($first, $replaced)) {
-            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expectedHash) {
-              throw "Unexpected package bytes: $path"
+          foreach ($published in @($first, $replaced)) {
+            if ($published.Sha256 -ne $expectedHash -or
+                (Get-FileHash -LiteralPath $published.Path -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw "Unexpected package bytes or checksum: $($published.Path)"
             }
           }
           if ((Get-FileHash -LiteralPath (Join-Path $out 'previous-installer.exe') -Algorithm SHA256).Hash -ne $oldHash) {

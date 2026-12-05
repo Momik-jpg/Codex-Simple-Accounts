@@ -42,7 +42,8 @@ try {
 
     $result = Publish-CodexInstaller -CompiledInstaller (Join-Path $compiled 'Codex-Konten-Installer.exe') `
         -DestinationDirectory (Join-Path $root 'artifacts\installer')
-    Write-Output "Installer erstellt: $result"
+    Write-Output "Installer erstellt: $($result.Path)"
+    Write-Output "SHA-256: $($result.Sha256)"
 }
 finally {
     # Only clean the unique staging directory allocated above.
