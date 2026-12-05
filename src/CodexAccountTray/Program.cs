@@ -44,7 +44,7 @@ static class Program
                 protocolClient,
                 processManager,
                 TimeSpan.FromSeconds(30),
-                () => settingsStore.Load().AutoSwitchEnabled && !taskRouterActivity.IsBusy);
+                () => settingsStore.IsAutoSwitchEnabled() && !taskRouterActivity.IsBusy);
             Action<Form> openTaskRouter = TaskRouterIntegration.CreateOpenHandler(
                 command, processManager, settingsStore, taskRouterActivity);
             using var context = new TrayApplicationContext(

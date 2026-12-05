@@ -200,7 +200,7 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
                 : "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
         var autoSwap = new ToolStripMenuItem(autoSwapText)
         {
-            Checked = _settingsStore.Load().AutoSwitchEnabled,
+            Checked = _settingsStore.IsAutoSwitchEnabled(),
             CheckOnClick = true,
             Enabled = !accountActivity,
             ToolTipText = accountActivity
@@ -209,18 +209,23 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         };
         autoSwap.CheckedChanged += (_, _) =>
         {
-            AppSettings current = _settingsStore.Load();
+            bool current = _settingsStore.IsAutoSwitchEnabled();
             if (_taskRouterActivity.IsBusy)
             {
-                autoSwap.Checked = current.AutoSwitchEnabled;
+                autoSwap.Checked = current;
                 ShowNotice(_taskRouterActivity.IsActive
                     ? "Auto-Swap ist während einer Auto-Aufgabe gesperrt."
                     : "Auto-Swap ist während der laufenden Kontoaktion gesperrt.");
                 return;
             }
-            if (current.AutoSwitchEnabled != autoSwap.Checked)
+            if (current == autoSwap.Checked) return;
+            if (!_settingsStore.TrySetAutoSwitchEnabled(autoSwap.Checked))
             {
-                _settingsStore.Save(current with { AutoSwitchEnabled = autoSwap.Checked });
+                autoSwap.Checked = _settingsStore.IsAutoSwitchEnabled();
+                ShowNotice("Auto-Swap konnte nicht gespeichert werden.");
+            }
+            else
+            {
                 _managerForm.RefreshView();
             }
         };
@@ -373,11 +378,20 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         {
             return;
         }
-        AppSettings settings = _settingsStore.Load();
-        _settingsStore.Save(settings with { AutoSwitchEnabled = false });
-        await control.EmergencyStopAsync(CancellationToken.None);
+        string? message = null;
+        try
+        {
+            bool persisted = await _settingsStore.StopAutomaticSwitchesAsync(
+                () => control.EmergencyStopAsync(CancellationToken.None));
+            if (!persisted) message = "Auto-Swap ist für diese Sitzung aus. Die Einstellung konnte nicht gespeichert werden.";
+        }
+        catch (Exception)
+        {
+            message = "Auto-Swap ist für diese Sitzung aus. Der laufende Wechsel konnte nicht vollständig gestoppt werden.";
+        }
         RebuildMenu();
         _managerForm.RefreshView();
+        if (message is not null) ShowNotice(message);
     }
 
     private void OnLimitsUpdated(object? sender, EventArgs eventArgs)

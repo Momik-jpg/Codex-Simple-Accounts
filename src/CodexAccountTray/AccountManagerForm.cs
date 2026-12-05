@@ -122,7 +122,7 @@ public sealed class AccountManagerForm : Form
         }
 
         _addAccountButton.Enabled = !_processManager.IsRunning && !accountActivity;
-        _autoSwitch.Checked = _settingsStore.Load().AutoSwitchEnabled;
+        _autoSwitch.Checked = _settingsStore.IsAutoSwitchEnabled();
         _autoSwitch.Enabled = !accountActivity;
         _autoSwitch.Text = routerActive
             ? "Auto-Swap gesperrt · Auto-Aufgabe läuft"
@@ -210,15 +210,17 @@ public sealed class AccountManagerForm : Form
         _autoSwitch.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
         _autoSwitch.CheckedChanged += (_, _) =>
         {
-            AppSettings current = _settingsStore.Load();
+            bool current = _settingsStore.IsAutoSwitchEnabled();
             if (_taskRouterActivity.IsBusy)
             {
-                _autoSwitch.Checked = current.AutoSwitchEnabled;
+                _autoSwitch.Checked = current;
                 return;
             }
-            if (current.AutoSwitchEnabled != _autoSwitch.Checked)
+            if (current == _autoSwitch.Checked) return;
+            if (!_settingsStore.TrySetAutoSwitchEnabled(_autoSwitch.Checked))
             {
-                _settingsStore.Save(current with { AutoSwitchEnabled = _autoSwitch.Checked });
+                _autoSwitch.Checked = _settingsStore.IsAutoSwitchEnabled();
+                MessageBox.Show(this, "Auto-Swap konnte nicht gespeichert werden.", "Codex-Konten", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         };
         Controls.Add(_autoSwitch);
@@ -481,10 +483,19 @@ public sealed class AccountManagerForm : Form
         {
             return;
         }
-        AppSettings settings = _settingsStore.Load();
-        _settingsStore.Save(settings with { AutoSwitchEnabled = false });
-        await control.EmergencyStopAsync(CancellationToken.None);
+        string? message = null;
+        try
+        {
+            bool persisted = await _settingsStore.StopAutomaticSwitchesAsync(
+                () => control.EmergencyStopAsync(CancellationToken.None));
+            if (!persisted) message = "Auto-Swap ist für diese Sitzung aus. Die Einstellung konnte nicht gespeichert werden.";
+        }
+        catch (Exception)
+        {
+            message = "Auto-Swap ist für diese Sitzung aus. Der laufende Wechsel konnte nicht vollständig gestoppt werden.";
+        }
         RefreshView();
+        if (message is not null) MessageBox.Show(this, message, "Notfall AUS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void SafeRefresh()
