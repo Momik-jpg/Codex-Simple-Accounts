@@ -76,6 +76,21 @@ internal static class Program
             }
             else if (id == 2)
             {
+                if (args.Contains("--fixture-side-replies"))
+                {
+                    Console.WriteLine("""{"id":"fixture-string","result":{}}""");
+                    Console.WriteLine("""{"id":null,"error":{"code":-32600,"message":"Fixture only"}}""");
+                    Console.WriteLine("""{"id":2147483648,"result":{}}""");
+                }
+                if (args.Contains("--fixture-side-request"))
+                {
+                    Console.WriteLine("""{"id":2,"method":"fixture/notice"}""");
+                }
+                if (args.Contains("--fixture-limit-error"))
+                {
+                    Console.WriteLine("""{"id":2,"error":{"code":-32603,"message":"Fixture only"}}""");
+                    continue;
+                }
                 int used = int.TryParse(Environment.GetEnvironmentVariable("FAKE_CODEX_USED_PERCENT"), out int parsed)
                     ? parsed
                     : 99;

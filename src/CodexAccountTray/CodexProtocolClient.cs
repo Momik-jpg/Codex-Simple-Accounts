@@ -60,7 +60,14 @@ public sealed class CodexProtocolClient : ICodexProtocolClient
             {
                 using JsonDocument message = JsonDocument.Parse(line);
                 JsonElement root = message.RootElement;
-                if (!root.TryGetProperty("id", out JsonElement id) || id.GetInt32() != 2)
+                // The stream also carries notifications and requests in the other
+                // direction; only a response echoing our numeric ID is a limit result.
+                if (root.ValueKind != JsonValueKind.Object ||
+                    root.TryGetProperty("method", out _) ||
+                    !root.TryGetProperty("id", out JsonElement id) ||
+                    id.ValueKind != JsonValueKind.Number ||
+                    !id.TryGetInt32(out int responseId) ||
+                    responseId != 2)
                 {
                     continue;
                 }

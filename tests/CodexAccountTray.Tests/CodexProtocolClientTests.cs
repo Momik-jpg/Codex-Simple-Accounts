@@ -58,4 +58,36 @@ public sealed class CodexProtocolClientTests
         }
     }
 
+
+    [Theory]
+    [InlineData("--fixture-side-replies", false)]
+    [InlineData("--fixture-side-request", false)]
+    [InlineData("--fixture-limit-error", true)]
+    public async Task ReadLimitsAsync_OnlyTreatsMatchingResponsesAsLimitResults(string fixture, bool expectError)
+    {
+        var command = new CodexCommand("dotnet", [typeof(FakeCodex.Marker).Assembly.Location, fixture]);
+        var client = new CodexProtocolClient(command, TimeSpan.FromSeconds(5));
+        var home = Directory.CreateTempSubdirectory("CodexProtocolFixture-");
+
+        try
+        {
+            if (expectError)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    client.ReadLimitsAsync(home.FullName, CancellationToken.None));
+                Assert.Contains("Limits nicht lesen", error.Message);
+            }
+            else
+            {
+                var result = await client.ReadLimitsAsync(home.FullName, CancellationToken.None);
+                Assert.Equal(1, result.Primary?.RemainingPercent);
+                Assert.Equal(60, result.Secondary?.RemainingPercent);
+            }
+        }
+        finally
+        {
+            home.Delete(true);
+        }
+    }
+
 }
