@@ -118,10 +118,7 @@ public sealed class AccountManagerForm : Form
                                              _processManager.PendingAccount is null && !accountActivity;
 
             limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
-            string stale = limits?.IsStale == true ? "  · veraltet" : string.Empty;
-            _limitLabels[account].Text =
-                LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + Environment.NewLine +
-                LimitTextFormatter.Format(limits?.Secondary, "Woche", TimeZoneInfo.Local) + stale;
+            _limitLabels[account].Text = LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
         }
 
         _addAccountButton.Enabled = !_processManager.IsRunning && !accountActivity;
@@ -131,7 +128,7 @@ public sealed class AccountManagerForm : Form
             ? "Auto-Swap gesperrt · Auto-Aufgabe läuft"
             : accountActivity
                 ? "Auto-Swap pausiert · Kontoaktion läuft"
-                : "Auto-Swap: 5 h 1 % · Woche 0 %";
+                : "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
 
         int? pendingAccount = _processManager.PendingAccount;
         _activityStatus.Text = routerActive
@@ -205,7 +202,7 @@ public sealed class AccountManagerForm : Form
         };
         Controls.Add(hint);
 
-        _autoSwitch.Text = "Auto-Swap: 5 h 1 % · Woche 0 %";
+        _autoSwitch.Text = "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
         _autoSwitch.AutoSize = false;
         _autoSwitch.Size = new Size(310, 30);
         _autoSwitch.ForeColor = Color.White;

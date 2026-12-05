@@ -5,8 +5,16 @@ public static class LimitTextFormatter
     private static readonly long MinUnixSeconds = DateTimeOffset.MinValue.ToUnixTimeSeconds();
     private static readonly long MaxUnixSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
 
-    public static string Format(RateLimitWindow? window, string label, TimeZoneInfo timeZone)
+    public static string FormatSnapshot(AccountLimits? limits, TimeZoneInfo timeZone)
     {
+        string age = limits?.IsStale == true ? " · veraltet" : string.Empty;
+        return Format(limits?.Primary, "Limit 1", timeZone) + Environment.NewLine +
+               Format(limits?.Secondary, "Limit 2", timeZone) + age;
+    }
+
+    public static string Format(RateLimitWindow? window, string fallbackLabel, TimeZoneInfo timeZone)
+    {
+        string label = WindowLabel(window?.WindowDurationMins, fallbackLabel);
         if (window is null)
         {
             return $"{label}: nicht verfügbar";
@@ -22,5 +30,24 @@ public static class LimitTextFormatter
         }
 
         return $"{label}: {window.RemainingPercent} % frei{reset}";
+    }
+
+    private static string WindowLabel(long? minutes, string fallbackLabel)
+    {
+        // An absent/out-of-range duration must not imply a particular plan or reset window.
+        const long day = 24 * 60;
+        if (minutes is not long value || value is < 1 or > 365 * day)
+        {
+            return fallbackLabel;
+        }
+
+        long days = value / day;
+        long hours = value % day / 60;
+        long remainder = value % 60;
+        var parts = new List<string>(3);
+        if (days > 0) parts.Add(days == 1 ? "1 Tag" : $"{days} Tage");
+        if (hours > 0) parts.Add($"{hours} h");
+        if (remainder > 0) parts.Add($"{remainder} min");
+        return string.Join(" ", parts);
     }
 }

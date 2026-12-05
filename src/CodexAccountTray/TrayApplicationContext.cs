@@ -197,7 +197,7 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
             ? "Auto-Swap gesperrt · Auto-Aufgabe läuft"
             : accountActivity
                 ? "Auto-Swap pausiert · Kontoaktion läuft"
-                : "Auto-Swap: 5 h 1 % · Woche 0 %";
+                : "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
         var autoSwap = new ToolStripMenuItem(autoSwapText)
         {
             Checked = _settingsStore.Load().AutoSwitchEnabled,
@@ -254,8 +254,7 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
             ? "ChatGPT wird neu gestartet"
             : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
         string text = $"{_accountStore.DisplayName(account)}  ·  {status}\n" +
-                      LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + "\n" +
-                      LimitTextFormatter.Format(limits?.Secondary, "Woche", TimeZoneInfo.Local);
+                      LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
         var item = new ToolStripMenuItem(text)
         {
             AutoSize = true,

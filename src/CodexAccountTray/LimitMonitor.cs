@@ -223,7 +223,7 @@ public sealed class LimitMonitor : IDisposable
 
         if (next is null)
         {
-            Notice?.Invoke(this, "Kein weiteres Konto mit verfügbarem 5-Stunden- und Wochenlimit.");
+            Notice?.Invoke(this, "Kein weiteres Konto mit ausreichenden freien Limits.");
             return;
         }
 
