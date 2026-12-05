@@ -1,3 +1,31 @@
+function Assert-CodexInstallerSourceVersion {
+    param(
+        [Parameter(Mandatory)][string] $ProjectPath,
+        [Parameter(Mandatory)][string] $InstallerScript
+    )
+
+    [xml]$project = Get-Content -LiteralPath $ProjectPath -Raw
+    $versions = @($project.SelectNodes('/Project/PropertyGroup/Version'))
+    $fileVersions = @($project.SelectNodes('/Project/PropertyGroup/FileVersion'))
+    if ($versions.Count -ne 1 -or $fileVersions.Count -ne 1) {
+        throw 'Version und FileVersion müssen im Projekt jeweils einmal angegeben sein.'
+    }
+
+    $source = Get-Content -LiteralPath $InstallerScript -Raw
+    $expected = @(
+        @{ Name = 'AppVersion'; Pattern = '(?m)^[ \t]*#define[ \t]+AppVersion[ \t]+"([^"\r\n]+)"[ \t]*\r?$'; Value = $versions[0].InnerText.Trim() }
+        @{ Name = 'VersionInfoProductVersion'; Pattern = '(?m)^[ \t]*VersionInfoProductVersion[ \t]*=([^\r\n]+)\r?$'; Value = $versions[0].InnerText.Trim() }
+        @{ Name = 'VersionInfoVersion'; Pattern = '(?m)^[ \t]*VersionInfoVersion[ \t]*=([^\r\n]+)\r?$'; Value = $fileVersions[0].InnerText.Trim() }
+    )
+    foreach ($entry in $expected) {
+        $found = [regex]::Matches($source, $entry.Pattern)
+        if ([string]::IsNullOrWhiteSpace($entry.Value) -or $found.Count -ne 1 -or
+            $found[0].Groups[1].Value.Trim() -cne $entry.Value) {
+            throw "Installer-Version $($entry.Name) stimmt nicht mit dem Projekt überein."
+        }
+    }
+}
+
 function Assert-CodexInstallerHeader {
     param([Parameter(Mandatory)][string] $Path)
 

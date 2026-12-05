@@ -6,6 +6,8 @@ $solution = Join-Path $root 'CodexAccountTray.sln'
 $project = Join-Path $root 'src\CodexAccountTray\CodexAccountTray.csproj'
 $installer = Join-Path $root 'installer\CodexAccountTray.iss'
 
+Assert-CodexInstallerSourceVersion -ProjectPath $project -InstallerScript $installer
+
 dotnet restore $solution
 if ($LASTEXITCODE -ne 0) { throw 'Test-Wiederherstellung fehlgeschlagen.' }
 
