@@ -48,7 +48,7 @@ jobs:
           'fresh fixture' | Set-Content (Join-Path $fresh 'fresh-only.txt')
           'placeholder for compiler-only CI fixture; never run' | Set-Content (Join-Path $fresh 'Codex-Konten.exe')
 
-          $log = & $iscc "--define=PublishDirectory=$fresh" "/O$out" 'installer\CodexAccountTray.iss'
+          $log = & $iscc "/DPublishDirectory=$fresh" "/O$out" 'installer\CodexAccountTray.iss'
           $result = $LASTEXITCODE
           $log | Write-Output
           if ($result -ne 0) { throw 'Installer fixture compilation failed' }

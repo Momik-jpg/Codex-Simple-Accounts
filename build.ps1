@@ -34,7 +34,7 @@ try {
         -p:DebugType=None -p:DebugSymbols=false -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'Publish fehlgeschlagen.' }
 
-    & $iscc "--define=PublishDirectory=$publish" $installer
+    & $iscc "/DPublishDirectory=$publish" $installer
     if ($LASTEXITCODE -ne 0) { throw 'Installer-Build fehlgeschlagen.' }
 }
 finally {
