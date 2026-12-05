@@ -53,25 +53,50 @@ public sealed class AppSettingsStoreTests
     }
 
     [Fact]
-    public void Save_ExistingReadersKeepTheOldSnapshotAndNewReadersSeeTheNewOne()
+    public void Save_ReplacesTheExistingCompleteSnapshot()
     {
         string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
         try
         {
             var store = new AppSettingsStore(new AppPaths(root));
             store.Save(new AppSettings(@"C:\Before", false));
-            using var original = File.Open(Path.Combine(root, "settings.json"), FileMode.Open,
-                FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(original);
-
             store.Save(new AppSettings(@"C:\After", true));
 
-            var before = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(reader.ReadToEnd());
-            Assert.NotNull(before);
-            Assert.Equal(@"C:\Before", before.ProjectFolder);
-            Assert.False(before.AutoSwitchEnabled);
             Assert.Equal(@"C:\After", store.Load().ProjectFolder);
             Assert.True(store.Load().AutoSwitchEnabled);
+            Assert.Empty(Directory.GetFiles(root, "settings.json.*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Save_WhenAWindowsReaderBlocksReplacement_PreservesTheOldSettingsAndCanRetry()
+    {
+        if (!OperatingSystem.IsWindows()) return; // Unix can replace an open destination.
+
+        string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
+        var before = new AppSettings(@"C:\Before", false);
+        var after = new AppSettings(@"C:\After", true);
+        try
+        {
+            var store = new AppSettingsStore(new AppPaths(root));
+            store.Save(before);
+            string destination = Path.Combine(root, "settings.json");
+            byte[] original = File.ReadAllBytes(destination);
+
+            using (File.Open(destination, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Exception? error = Record.Exception(() => store.Save(after));
+                Assert.True(error is IOException or UnauthorizedAccessException, error?.Message);
+                Assert.Equal(original, File.ReadAllBytes(destination));
+                Assert.Empty(Directory.GetFiles(root, "settings.json.*.tmp"));
+            }
+
+            store.Save(after);
+            Assert.Equal(after, store.Load());
         }
         finally
         {
