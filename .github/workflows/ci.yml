@@ -79,7 +79,8 @@ jobs:
           $invalidFixtures = @(
             (Join-Path $out 'text-instead-of-setup.exe'),
             (Join-Path $out 'invalid-pe-offset.exe'),
-            (Join-Path $out 'truncated-after-pe.exe')
+            (Join-Path $out 'truncated-after-pe.exe'),
+            (Join-Path $out 'truncated-section-data.exe')
           )
           Set-Content -LiteralPath $invalidFixtures[0] -Value ('Nicht ausführbar' * 8)
           $badOffset = [byte[]]::new(128)
@@ -93,6 +94,15 @@ jobs:
           [BitConverter]::GetBytes([uint32] 64).CopyTo($truncated, 0x3c)
           [BitConverter]::GetBytes([uint32] 0x00004550).CopyTo($truncated, 64)
           [System.IO.File]::WriteAllBytes($invalidFixtures[2], $truncated)
+          # Complete headers describe raw section bytes that are missing at the end of the file.
+          $missingSectionData = [byte[]]::new(512)
+          $truncated.CopyTo($missingSectionData, 0)
+          [BitConverter]::GetBytes([uint16] 1).CopyTo($missingSectionData, 70)
+          [BitConverter]::GetBytes([uint16] 224).CopyTo($missingSectionData, 84)
+          [BitConverter]::GetBytes([uint16] 0x010b).CopyTo($missingSectionData, 88)
+          [BitConverter]::GetBytes([uint32] 512).CopyTo($missingSectionData, 328)
+          [BitConverter]::GetBytes([uint32] 512).CopyTo($missingSectionData, 332)
+          [System.IO.File]::WriteAllBytes($invalidFixtures[3], $missingSectionData)
           foreach ($invalid in $invalidFixtures) {
             $rejected = $false
             try {

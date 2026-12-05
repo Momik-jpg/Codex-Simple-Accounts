@@ -1,7 +1,7 @@
 function Assert-CodexInstallerHeader {
     param([Parameter(Mandatory)][string] $Path)
 
-    # A basic PE signature sanity check, not Windows validation or signing.
+    # A basic PE structure sanity check, not Windows validation or signing.
     $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($Path))
     try {
         if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) {
@@ -28,6 +28,18 @@ function Assert-CodexInstallerHeader {
         $reader.BaseStream.Position = $optionalHeaderOffset
         if ($reader.ReadUInt16() -notin @(0x010b, 0x020b)) {
             throw 'Der kompilierte Installer hat keinen gültigen PE-Kopf.'
+        }
+
+        # Section records use file offsets, not virtual addresses.
+        $sectionTableStart = $optionalHeaderOffset + $optionalHeaderSize
+        for ($index = 0; $index -lt $numberOfSections; $index++) {
+            $reader.BaseStream.Position = $sectionTableStart + [long] $index * 40 + 16
+            $rawSize = [long] $reader.ReadUInt32()
+            $rawOffset = [long] $reader.ReadUInt32()
+            if ($rawSize -ne 0 -and
+                ($rawOffset -lt $sectionTableEnd -or $rawOffset + $rawSize -gt $reader.BaseStream.Length)) {
+                throw 'Der kompilierte Installer hat einen PE-Kopf mit unvollständigen Abschnittsdaten.'
+            }
         }
     }
     finally {
