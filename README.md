@@ -33,6 +33,8 @@ flowchart LR
 
 Der [Windows-Kandidat v1.6.0](https://github.com/Momik-jpg/Codex-Simple-Accounts/releases/tag/v1.6.0) ist **nicht codesigniert**. Installation, Upgrade, Deinstallation und Kontowechsel sind auf einem echten Windows-PC noch nicht vollständig abgenommen. Für eine erste Beurteilung genügen Quellcode, [CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions) und die [Änderung zur Wiederherstellung beschädigter Einstellungen](https://github.com/Momik-jpg/Codex-Simple-Accounts/pull/4).
 
+**Quell-Build und Release nicht verwechseln.** `build.ps1` baut aus diesem Quellstand Version **1.5.5**, nicht das veröffentlichte Paket **v1.6.0**. Teste den lokalen Build nur in einem leeren Windows-Testprofil oder einer VM. Installiere ihn nicht über eine bestehende v1.6.0-Installation: Dieser Downgrade wurde nicht geprüft.
+
 Wenn du den Kandidaten bewusst testest:
 
 1. Lade `Codex-Konten-Installer.exe` und `SHA256SUMS.txt` aus den Assets **desselben Releases**. Verwende nicht die ältere Datei mit `previous-` im Namen.
