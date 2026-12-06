@@ -20,6 +20,33 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Check installer metadata against the source version
+        shell: pwsh
+        run: |
+          . ./scripts/InstallerOutput.ps1
+          $project = 'src/CodexAccountTray/CodexAccountTray.csproj'
+          $installer = 'installer/CodexAccountTray.iss'
+          Assert-CodexInstallerSourceVersion -ProjectPath $project -InstallerScript $installer
+
+          $fixture = Join-Path $env:RUNNER_TEMP 'installer-version-fixture.iss'
+          $stock = Get-Content -LiteralPath $installer -Raw
+          foreach ($change in @(
+            @{ Field = 'AppVersion'; Pattern = '(?m)^#define AppVersion "[^"]+"\r?$'; Replacement = '#define AppVersion "999.1.0"' },
+            @{ Field = 'VersionInfoProductVersion'; Pattern = '(?m)^VersionInfoProductVersion=[^\r\n]+\r?$'; Replacement = 'VersionInfoProductVersion=999.1.0' },
+            @{ Field = 'VersionInfoVersion'; Pattern = '(?m)^VersionInfoVersion=[^\r\n]+\r?$'; Replacement = 'VersionInfoVersion=999.1.0.0' }
+          )) {
+            $invalid = [regex]::Replace($stock, $change.Pattern, $change.Replacement)
+            if ($invalid -eq $stock) { throw "Version fixture did not change $($change.Field)." }
+            Set-Content -LiteralPath $fixture -Value $invalid -NoNewline
+            $rejected = $false
+            try {
+              Assert-CodexInstallerSourceVersion -ProjectPath $project -InstallerScript $fixture
+            } catch {
+              if ($_.Exception.Message -notmatch ('Installer-Version ' + [regex]::Escape($change.Field) + ' ')) { throw }
+              $rejected = $true
+            }
+            if (-not $rejected) { throw "Mismatched version accepted for $($change.Field)." }
+          }
       - run: dotnet restore CodexAccountTray.sln
       - run: dotnet test CodexAccountTray.sln -c Release --no-restore --logger "trx;LogFileName=tests.trx"
       - name: Offline routing tests (no credentials or inference)
