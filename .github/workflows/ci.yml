@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, qa/codex-combined-windows-2026-12-06]
   pull_request:
     branches: [main]
 
