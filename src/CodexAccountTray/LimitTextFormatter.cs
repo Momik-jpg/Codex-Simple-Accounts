@@ -9,9 +9,13 @@ public static class LimitTextFormatter
 
     public static string FormatSnapshot(AccountLimits? limits, TimeZoneInfo timeZone)
     {
-        string age = limits?.IsStale == true ? " · veraltet" : string.Empty;
-        return Format(limits?.Primary, "Limit 1", timeZone) + Environment.NewLine +
-               Format(limits?.Secondary, "Limit 2", timeZone) + age;
+        bool isStale = limits?.IsStale == true;
+        string FormatLine(RateLimitWindow? window, string label) =>
+            (isStale && window is not null ? "Veraltet · " : string.Empty) +
+            Format(window, label, timeZone);
+
+        return FormatLine(limits?.Primary, "Limit 1") + Environment.NewLine +
+               FormatLine(limits?.Secondary, "Limit 2");
     }
 
     public static string Format(RateLimitWindow? window, string fallbackLabel, TimeZoneInfo timeZone)

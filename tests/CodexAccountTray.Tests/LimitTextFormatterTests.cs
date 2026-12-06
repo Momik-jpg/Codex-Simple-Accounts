@@ -86,9 +86,23 @@ public sealed class LimitTextFormatterTests
             new RateLimitWindow(27, null, 90), new RateLimitWindow(50, null, 1440),
             DateTimeOffset.UnixEpoch, IsStale: true);
 
-        Assert.Equal("1 h 30 min: 73 % frei" + Environment.NewLine + "1 Tag: 50 % frei · veraltet",
+        Assert.Equal("Veraltet · 1 h 30 min: 73 % frei" + Environment.NewLine + "Veraltet · 1 Tag: 50 % frei",
             LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Utc));
-        Assert.DoesNotContain("veraltet", LimitTextFormatter.FormatSnapshot(limits with { IsStale = false }, TimeZoneInfo.Utc));
+        Assert.DoesNotContain("Veraltet", LimitTextFormatter.FormatSnapshot(limits with { IsStale = false }, TimeZoneInfo.Utc));
+    }
+
+    [Theory]
+    [InlineData(true, "Veraltet · 5 h: 73 % frei", "Limit 2: nicht verfügbar")]
+    [InlineData(false, "Limit 1: nicht verfügbar", "Veraltet · 5 h: 73 % frei")]
+    public void Snapshot_LabelsOnlyTheProvidedStaleValue(bool primary, string firstLine, string secondLine)
+    {
+        var window = new RateLimitWindow(27, null, 300);
+        var limits = new AccountLimits(
+            primary ? window : null, primary ? null : window,
+            DateTimeOffset.UnixEpoch, IsStale: true);
+
+        Assert.Equal(firstLine + Environment.NewLine + secondLine,
+            LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Utc));
     }
 
     [Fact]
