@@ -1,0 +1,29 @@
+name: Source-built Windows installer preview
+
+on:
+  push:
+    branches: [qa/review-installer-8-11]
+
+permissions:
+  contents: read
+
+jobs:
+  source-preview:
+    if: github.repository == 'Momik-jpg/Codex-Simple-Accounts'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the installer using the repository script
+        shell: pwsh
+        run: ./build.ps1
+      - name: Install source build, verify copied files, uninstall
+        shell: pwsh
+        env:
+          CODEX_INSTALLER_RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/Test-SourceInstallerPreview.ps1
