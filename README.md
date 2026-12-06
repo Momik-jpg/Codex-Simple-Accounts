@@ -46,6 +46,8 @@ Wenn du den Kandidaten bewusst testest:
 
 3. Bei abweichender Prüfsumme nicht ausführen. Ein übereinstimmender Hash bestätigt die Datei, ersetzt aber weder Codesignatur noch Abnahme. Teste nach den [offenen Windows-Prüfpunkten](https://github.com/Momik-jpg/Codex-Simple-Accounts/issues/6).
 
+**Archiviertes Paket nur zum Vergleichen:** Wenn du `Codex-Konten-Installer-previous-92877fe.exe` prüfst, berechne den Hash genau dieser Datei und vergleiche ihn mit dem ersten Wert in `SHA256SUMS-previous-92877fe.txt`. Der Dateiname innerhalb der alten Prüfsummendatei ist noch `Codex-Konten-Installer.exe`; er bezeichnet nicht den gleichnamigen aktuellen Kandidaten.
+
 Der GitHub-Check «Windows installer lifecycle» prüft die beiden fest hinterlegten Pakete in einer frischen Windows-Server-VM: Installation, Upgrade, Deinstallation und erneute Installation mit künstlichen Daten. Ein grüner Lauf ersetzt keine Prüfung der Desktop-Oberfläche oder des Kontowechsels auf Windows 11.
 
 Voraussetzungen für die App: Windows 10 oder 11 und Codex Desktop.
