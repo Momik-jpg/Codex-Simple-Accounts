@@ -109,11 +109,17 @@ public sealed class AccountManagerForm : Form
             _statusLabels[account].ForeColor = active || pending ? Success : Muted;
             _activeIndicators[account].Visible = active || pending;
             _accountCards[account].IsActive = active || pending;
-            _nameLabels[account].Text = _accountStore.DisplayName(account);
+            var displayName = _accountStore.DisplayName(account);
+            _nameLabels[account].Text = displayName;
             _loginButtons[account].Text = loggedIn ? "Neu anmelden" : "Anmelden";
+            _loginButtons[account].AccessibleName = loggedIn ? $"{displayName} neu anmelden" : $"{displayName} anmelden";
+            _logoutButtons[account].AccessibleName = $"{displayName} abmelden";
             _loginButtons[account].Enabled = !_processManager.IsRunning && !accountActivity;
             _logoutButtons[account].Enabled = loggedIn && !_processManager.IsRunning && !accountActivity;
             _startButtons[account].Text = pending ? "Wechselt …" : active ? "Codex öffnen" : "Wechseln";
+            _startButtons[account].AccessibleName = pending
+                ? $"{displayName}: Kontowechsel läuft"
+                : active ? $"{displayName} in Codex öffnen" : $"{displayName}: In Codex zu diesem Konto wechseln";
             _startButtons[account].Enabled = loggedIn && !_processManager.IsRunning &&
                                              _processManager.PendingAccount is null && !accountActivity;
 
@@ -296,7 +302,6 @@ public sealed class AccountManagerForm : Form
 
         var name = new Label
         {
-            Text = _accountStore.DisplayName(account),
             Font = new Font("Segoe UI Variable Text Semibold", 11),
             AutoSize = false,
             Location = new Point(20, 13),
@@ -327,21 +332,18 @@ public sealed class AccountManagerForm : Form
         panel.Controls.Add(limits);
 
         var login = CreateButton("Anmelden", new Point(620, 23), new Size(130, 40), false);
-        login.AccessibleName = $"{_accountStore.DisplayName(account)} anmelden";
         login.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         login.Click += async (_, _) => await LoginAsync(account);
         _loginButtons[account] = login;
         panel.Controls.Add(login);
 
         var logout = CreateButton("Abmelden", new Point(760, 23), new Size(98, 40), false);
-        logout.AccessibleName = $"{_accountStore.DisplayName(account)} abmelden";
         logout.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         logout.Click += async (_, _) => await LogoutAsync(account);
         _logoutButtons[account] = logout;
         panel.Controls.Add(logout);
 
         var start = CreateButton("Öffnen", new Point(868, 23), new Size(96, 40), true);
-        start.AccessibleName = $"{_accountStore.DisplayName(account)} in Codex öffnen oder dorthin wechseln";
         start.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         start.Click += async (_, _) => await StartAccountAsync(account);
         _startButtons[account] = start;
