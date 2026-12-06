@@ -16,6 +16,11 @@ public sealed record AppSettings(string ProjectFolder, bool AutoSwitchEnabled = 
 
 public sealed class AppSettingsStore
 {
+    private static readonly JsonSerializerOptions ReadOptions = new()
+    {
+        AllowDuplicateProperties = false
+    };
+
     private readonly AppPaths _paths;
     private readonly string _settingsFile;
     private readonly object _autoSwitchGate = new();
@@ -37,7 +42,7 @@ public sealed class AppSettingsStore
 
         try
         {
-            AppSettings settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile))
+            AppSettings settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile), ReadOptions)
                 ?? CreateDefaultSettings();
             TaskRouterPreferences router = settings.RouterPreferences;
             return settings with

@@ -73,6 +73,26 @@ public sealed class EmergencyAutoSwitchSettingsTests : IDisposable
         Assert.False(store.Load().AutoSwitchEnabled);
     }
 
+    [Theory]
+    [InlineData("AutoSwitchEnabled")]
+    [InlineData(@"AutoSwitch\u0045nabled")]
+    public void DuplicateSettingsNeverAuthorizeAutoSwitch(string repeatedName)
+    {
+        Directory.CreateDirectory(_root);
+        string file = Path.Combine(_root, "settings.json");
+        string json = "{\"ProjectFolder\":\"C:/Synthetic\",\"AutoSwitchEnabled\":false,\"" +
+            repeatedName + "\":true}";
+        File.WriteAllText(file, json);
+        byte[] original = File.ReadAllBytes(file);
+        var store = new AppSettingsStore(new AppPaths(_root));
+
+        Assert.False(store.IsAutoSwitchEnabled());
+
+        string backup = Assert.Single(Directory.GetFiles(_root, "settings.json.corrupt-*.bak"));
+        Assert.Equal(original, File.ReadAllBytes(backup));
+        Assert.False(store.Load().AutoSwitchEnabled);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
