@@ -28,6 +28,41 @@ public sealed class AccountProfileReaderTests
         Assert.Equal("account-42", AccountProfileReader.ReadAccountId(auth));
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""{"tokens":null}""")]
+    [InlineData("""{"tokens":[]}""")]
+    [InlineData("""{"tokens":{"id_token":42,"account_id":77}}""")]
+    public void MetadataWithUnexpectedTypesDoesNotPreventReadingOtherAccounts(string json)
+    {
+        byte[] auth = Encoding.UTF8.GetBytes(json);
+
+        Assert.Null(AccountProfileReader.ReadName(auth));
+        Assert.Null(AccountProfileReader.ReadAccountId(auth));
+    }
+
+    [Theory]
+    [InlineData("null", null)]
+    [InlineData("""{"name":42}""", null)]
+    [InlineData("""{"https://api.openai.com/profile":false,"name":" Profilprobe "}""", "Profilprobe")]
+    public void DisplayNameUsesOnlyTextMetadata(string payload, string? expected)
+    {
+        byte[] auth = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            tokens = new { id_token = $".{Base64Url(payload)}." }
+        });
+
+        Assert.Equal(expected, AccountProfileReader.ReadName(auth));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void BlankAccountIdIsNotTreatedAsAUsableIdentifier(string id)
+    {
+        Assert.Null(AccountProfileReader.ReadAccountId(CreateAuth(id, "Fiktives Profil")));
+    }
+
     private static byte[] CreateAuth(string accountId, string name)
     {
         string header = Base64Url("""{"alg":"none"}""");
