@@ -7,7 +7,7 @@ Eine lokale Windows-App zum Verwalten und Wechseln mehrerer Konten in der Codex-
 ## Funktionen
 
 - Beliebig viele Konten hinzufügen und lokal verwalten
-- Konto- und Wochenlimits regelmässig anzeigen
+- Kontolimits mit der von Codex gemeldeten Dauer anzeigen und ältere Daten als veraltet markieren
 - Automatischer Kontowechsel bei tiefem Restlimit
 - ChatGPT vollständig beenden und mit dem gewählten Konto neu starten
 - Kontonamen aus der lokalen Anmeldung anzeigen
@@ -59,7 +59,7 @@ Die Prüfsumme für den veröffentlichten Installer steht in dessen GitHub-Relea
 
 Voraussetzungen:
 
-- .NET 9 SDK (Stand des jetzigen Quellcodes; [nicht mehr unterstützt](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core))
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) für den aktuellen Quellstand. Diese Umstellung verändert den bereits veröffentlichten Windows-Kandidaten nicht.
 - Inno Setup 6
 
 ```powershell

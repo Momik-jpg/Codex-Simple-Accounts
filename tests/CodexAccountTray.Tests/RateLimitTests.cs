@@ -5,6 +5,8 @@ namespace CodexAccountTray.Tests;
 public sealed class RateLimitTests
 {
     [Theory]
+    [InlineData(int.MinValue, 100)]
+    [InlineData(-1, 100)]
     [InlineData(0, 100)]
     [InlineData(99, 1)]
     [InlineData(100, 0)]
