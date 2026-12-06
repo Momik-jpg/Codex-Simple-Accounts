@@ -27,7 +27,7 @@ public static class TaskRouterIntegration
                 new TaskRouterLauncher(codex),
                 () => processManager.ActiveCodexHome,
                 taskRouterActivity,
-                () => settingsStore.Load().AutoSwitchEnabled
+                () => settingsStore.IsAutoSwitchEnabled()
                     ? "Auto-Swap vor einem Router-Lauf ausschalten."
                     : taskRouterActivity.IsActive
                         ? "Eine Auto-Aufgabe läuft bereits."

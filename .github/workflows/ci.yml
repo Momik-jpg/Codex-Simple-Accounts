@@ -20,6 +20,33 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Check installer metadata against the source version
+        shell: pwsh
+        run: |
+          . ./scripts/InstallerOutput.ps1
+          $project = 'src/CodexAccountTray/CodexAccountTray.csproj'
+          $installer = 'installer/CodexAccountTray.iss'
+          Assert-CodexInstallerSourceVersion -ProjectPath $project -InstallerScript $installer
+
+          $fixture = Join-Path $env:RUNNER_TEMP 'installer-version-fixture.iss'
+          $stock = Get-Content -LiteralPath $installer -Raw
+          foreach ($change in @(
+            @{ Field = 'AppVersion'; Pattern = '(?m)^#define AppVersion "[^"]+"\r?$'; Replacement = '#define AppVersion "999.1.0"' },
+            @{ Field = 'VersionInfoProductVersion'; Pattern = '(?m)^VersionInfoProductVersion=[^\r\n]+\r?$'; Replacement = 'VersionInfoProductVersion=999.1.0' },
+            @{ Field = 'VersionInfoVersion'; Pattern = '(?m)^VersionInfoVersion=[^\r\n]+\r?$'; Replacement = 'VersionInfoVersion=999.1.0.0' }
+          )) {
+            $invalid = [regex]::Replace($stock, $change.Pattern, $change.Replacement)
+            if ($invalid -eq $stock) { throw "Version fixture did not change $($change.Field)." }
+            Set-Content -LiteralPath $fixture -Value $invalid -NoNewline
+            $rejected = $false
+            try {
+              Assert-CodexInstallerSourceVersion -ProjectPath $project -InstallerScript $fixture
+            } catch {
+              if ($_.Exception.Message -notmatch ('Installer-Version ' + [regex]::Escape($change.Field) + ' ')) { throw }
+              $rejected = $true
+            }
+            if (-not $rejected) { throw "Mismatched version accepted for $($change.Field)." }
+          }
       - run: dotnet restore CodexAccountTray.sln
       - run: dotnet test CodexAccountTray.sln -c Release --no-restore --logger "trx;LogFileName=tests.trx"
       - name: Offline routing tests (no credentials or inference)
@@ -34,6 +61,125 @@ jobs:
             if (-not (Test-Path "artifacts/router-smoke/TaskRouter/$file")) { throw "Missing router asset: $file" }
           }
           python artifacts/router-smoke/TaskRouter/router.py demo umr
+      - name: Check that the installer uses only the explicit staging directory
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup missing from the Windows runner' }
+
+          $legacy = Join-Path $PWD 'artifacts\publish'
+          $fresh = Join-Path $env:RUNNER_TEMP 'Codex installer fixture with spaces'
+          $out = Join-Path $env:RUNNER_TEMP 'codex-installer-fixture-output'
+          New-Item -ItemType Directory -Force -Path $legacy, $fresh, $out | Out-Null
+          'stale file that must not be packaged' | Set-Content (Join-Path $legacy 'legacy-only.txt')
+          'fresh fixture' | Set-Content (Join-Path $fresh 'fresh-only.txt')
+          'placeholder for compiler-only CI fixture; never run' | Set-Content (Join-Path $fresh 'Codex-Konten.exe')
+
+          $log = & $iscc "/DPublishDirectory=$fresh" "/O$out" 'installer\CodexAccountTray.iss'
+          $result = $LASTEXITCODE
+          $log | Write-Output
+          if ($result -ne 0) { throw 'Installer fixture compilation failed' }
+          if (($log -join "`n") -notmatch 'fresh-only\.txt') { throw 'Compiler did not package the fresh fixture' }
+          if (($log -join "`n") -match 'legacy-only\.txt') { throw 'Compiler included a stale publish file' }
+
+          . ./scripts/InstallerOutput.ps1
+          $stagedInstaller = Join-Path $out 'Codex-Konten-Installer.exe'
+          $distribution = Join-Path $env:RUNNER_TEMP 'codex-installer-distribution-fixture'
+          New-Item -ItemType Directory -Force -Path $distribution | Out-Null
+          $destination = Join-Path $distribution 'Codex-Konten-Installer.exe'
+          'sentinel previous package' | Set-Content -LiteralPath $destination
+          $oldHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+          $expectedHash = (Get-FileHash -LiteralPath $stagedInstaller -Algorithm SHA256).Hash
+
+          $rejected = $false
+          try {
+            Publish-CodexInstaller -CompiledInstaller (Join-Path $out 'missing.exe') -DestinationDirectory $distribution | Out-Null
+          } catch {
+            if ($_.Exception.Message -notmatch 'kein Installer') { throw }
+            $rejected = $true
+          }
+          if (-not $rejected) { throw 'Missing stage output was accepted' }
+          if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $oldHash) {
+            throw 'Failed build changed the previous artifact'
+          }
+
+          $invalidFixtures = @(
+            (Join-Path $out 'text-instead-of-setup.exe'),
+            (Join-Path $out 'invalid-pe-offset.exe'),
+            (Join-Path $out 'truncated-after-pe.exe'),
+            (Join-Path $out 'truncated-section-data.exe')
+          )
+          Set-Content -LiteralPath $invalidFixtures[0] -Value ('Nicht ausführbar' * 8)
+          $badOffset = [byte[]]::new(128)
+          $badOffset[0] = 0x4d
+          $badOffset[1] = 0x5a
+          [BitConverter]::GetBytes([uint32]::MaxValue).CopyTo($badOffset, 0x3c)
+          [System.IO.File]::WriteAllBytes($invalidFixtures[1], $badOffset)
+          $truncated = [byte[]]::new(128)
+          $truncated[0] = 0x4d
+          $truncated[1] = 0x5a
+          [BitConverter]::GetBytes([uint32] 64).CopyTo($truncated, 0x3c)
+          [BitConverter]::GetBytes([uint32] 0x00004550).CopyTo($truncated, 64)
+          [System.IO.File]::WriteAllBytes($invalidFixtures[2], $truncated)
+          # Complete headers describe raw section bytes that are missing at the end of the file.
+          $missingSectionData = [byte[]]::new(512)
+          $truncated.CopyTo($missingSectionData, 0)
+          [BitConverter]::GetBytes([uint16] 1).CopyTo($missingSectionData, 70)
+          [BitConverter]::GetBytes([uint16] 224).CopyTo($missingSectionData, 84)
+          [BitConverter]::GetBytes([uint16] 0x010b).CopyTo($missingSectionData, 88)
+          [BitConverter]::GetBytes([uint32] 512).CopyTo($missingSectionData, 328)
+          [BitConverter]::GetBytes([uint32] 512).CopyTo($missingSectionData, 332)
+          [System.IO.File]::WriteAllBytes($invalidFixtures[3], $missingSectionData)
+          foreach ($invalid in $invalidFixtures) {
+            $rejected = $false
+            try {
+              Publish-CodexInstaller -CompiledInstaller $invalid -DestinationDirectory $distribution | Out-Null
+            } catch {
+              if ($_.Exception.Message -notmatch 'PE-Kopf') { throw }
+              $rejected = $true
+            }
+            if (-not $rejected) { throw "Malformed binary was accepted: $invalid" }
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $oldHash) {
+              throw 'Malformed compiler output changed the previous artifact'
+            }
+          }
+
+          # Keep all PE sections intact while removing one byte of the actual
+          # compiled Inno payload; the old PE-only guard accepts this fixture.
+          Assert-CodexInstallerPayload -Path $stagedInstaller
+          $minimumSize = [CodexInstallerPayload]::ReadDeclaredLength($stagedInstaller)
+          $missingPayload = Join-Path $out 'truncated-inno-fixture.exe'
+          Copy-Item -LiteralPath $stagedInstaller -Destination $missingPayload
+          $stream = [System.IO.File]::OpenWrite($missingPayload)
+          try { $stream.SetLength($minimumSize - 1) } finally { $stream.Dispose() }
+          Assert-CodexInstallerHeader -Path $missingPayload
+          $rejected = $false
+          try {
+            Publish-CodexInstaller -CompiledInstaller $missingPayload -DestinationDirectory $distribution | Out-Null
+          } catch {
+            if ($_.Exception.Message -notmatch 'unvollständige Inno-Setup-Daten') { throw }
+            $rejected = $true
+          }
+          if (-not $rejected) { throw 'The incomplete Inno payload passed publication' }
+          if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne $oldHash) {
+            throw 'The incomplete Inno payload changed the previous artifact'
+          }
+          Write-Output 'Rejected a real Inno fixture with a truncated embedded payload and intact PE sections.'
+
+          $firstStage = Join-Path $out 'first-publication.exe'
+          Copy-Item -LiteralPath $stagedInstaller -Destination $firstStage
+          $first = Publish-CodexInstaller -CompiledInstaller $firstStage -DestinationDirectory (Join-Path $distribution 'first')
+          $replaced = Publish-CodexInstaller -CompiledInstaller $stagedInstaller -DestinationDirectory $distribution
+          foreach ($published in @($first, $replaced)) {
+            if ($published.Sha256 -ne $expectedHash -or
+                (Get-FileHash -LiteralPath $published.Path -Algorithm SHA256).Hash -ne $expectedHash) {
+              throw "Unexpected package bytes or checksum: $($published.Path)"
+            }
+          }
+          if ((Get-FileHash -LiteralPath (Join-Path $out 'previous-installer.exe') -Algorithm SHA256).Hash -ne $oldHash) {
+            throw 'Replacement did not preserve the prior artifact in staging'
+          }
+
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@v7

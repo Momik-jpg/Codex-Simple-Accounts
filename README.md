@@ -7,7 +7,7 @@ Eine lokale Windows-App zum Verwalten und Wechseln mehrerer Konten in der Codex-
 ## Funktionen
 
 - Beliebig viele Konten hinzufügen und lokal verwalten
-- Konto- und Wochenlimits regelmässig anzeigen
+- Kontolimits mit der von Codex gemeldeten Dauer anzeigen und ältere Daten als veraltet markieren
 - Automatischer Kontowechsel bei tiefem Restlimit
 - ChatGPT vollständig beenden und mit dem gewählten Konto neu starten
 - Kontonamen aus der lokalen Anmeldung anzeigen
@@ -44,6 +44,8 @@ Wenn du den Kandidaten bewusst testest:
 
 3. Bei abweichender Prüfsumme nicht ausführen. Ein übereinstimmender Hash bestätigt die Datei, ersetzt aber weder Codesignatur noch Abnahme. Teste nach den [offenen Windows-Prüfpunkten](https://github.com/Momik-jpg/Codex-Simple-Accounts/issues/6).
 
+Der GitHub-Check «Windows installer lifecycle» prüft die beiden fest hinterlegten Pakete in einer frischen Windows-Server-VM: Installation, Upgrade, Deinstallation und erneute Installation mit künstlichen Daten. Ein grüner Lauf ersetzt keine Prüfung der Desktop-Oberfläche oder des Kontowechsels auf Windows 11.
+
 Voraussetzungen für die App: Windows 10 oder 11 und Codex Desktop.
 
 ## Sicherheit
@@ -66,7 +68,7 @@ Voraussetzungen:
 .\build.ps1
 ```
 
-Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt.
+Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt. Verwende `build.ps1`: Jeder Build packt nur Dateien aus einem neuen Zwischenordner; frühere Publish-Dateien bleiben unberührt. Der vollständige Installer ersetzt eine vorhandene Datei unter `artifacts/installer` erst nach erfolgreicher Kompilierung. Vor dem Ersetzen prüft der Build den Windows-EXE-Kopf und die von Inno Setup deklarierte Mindestlänge der eingebetteten Installationsdaten. Das startet den Installer nicht. Der Build vergleicht danach den SHA-256-Wert der Zieldatei mit dem kompilierten Installer und gibt ihn aus. Das prüft die Dateiübernahme, nicht die Signatur oder Installation.
 
 ## Tests
 

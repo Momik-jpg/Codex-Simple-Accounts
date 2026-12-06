@@ -97,6 +97,7 @@ public sealed class AccountManagerForm : Form
         {
             RebuildAccountCards(accounts);
         }
+        var limitsSnapshot = _monitor.Current;
         foreach (int account in accounts)
         {
             bool loggedIn = _accountStore.IsLoggedIn(account);
@@ -116,21 +117,18 @@ public sealed class AccountManagerForm : Form
             _startButtons[account].Enabled = loggedIn && !_processManager.IsRunning &&
                                              _processManager.PendingAccount is null && !accountActivity;
 
-            _monitor.Current.TryGetValue(account, out AccountLimits? limits);
-            string stale = limits?.IsStale == true ? "  · veraltet" : string.Empty;
-            _limitLabels[account].Text =
-                LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + Environment.NewLine +
-                LimitTextFormatter.Format(limits?.Secondary, "Woche", TimeZoneInfo.Local) + stale;
+            limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
+            _limitLabels[account].Text = LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
         }
 
         _addAccountButton.Enabled = !_processManager.IsRunning && !accountActivity;
-        _autoSwitch.Checked = _settingsStore.Load().AutoSwitchEnabled;
+        _autoSwitch.Checked = _settingsStore.IsAutoSwitchEnabled();
         _autoSwitch.Enabled = !accountActivity;
         _autoSwitch.Text = routerActive
             ? "Auto-Swap gesperrt · Auto-Aufgabe läuft"
             : accountActivity
                 ? "Auto-Swap pausiert · Kontoaktion läuft"
-                : "Auto-Swap: 5 h 1 % · Woche 0 %";
+                : "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
 
         int? pendingAccount = _processManager.PendingAccount;
         _activityStatus.Text = routerActive
@@ -204,7 +202,7 @@ public sealed class AccountManagerForm : Form
         };
         Controls.Add(hint);
 
-        _autoSwitch.Text = "Auto-Swap: 5 h 1 % · Woche 0 %";
+        _autoSwitch.Text = "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
         _autoSwitch.AutoSize = false;
         _autoSwitch.Size = new Size(310, 30);
         _autoSwitch.ForeColor = Color.White;
@@ -212,15 +210,17 @@ public sealed class AccountManagerForm : Form
         _autoSwitch.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
         _autoSwitch.CheckedChanged += (_, _) =>
         {
-            AppSettings current = _settingsStore.Load();
+            bool current = _settingsStore.IsAutoSwitchEnabled();
             if (_taskRouterActivity.IsBusy)
             {
-                _autoSwitch.Checked = current.AutoSwitchEnabled;
+                _autoSwitch.Checked = current;
                 return;
             }
-            if (current.AutoSwitchEnabled != _autoSwitch.Checked)
+            if (current == _autoSwitch.Checked) return;
+            if (!_settingsStore.TrySetAutoSwitchEnabled(_autoSwitch.Checked))
             {
-                _settingsStore.Save(current with { AutoSwitchEnabled = _autoSwitch.Checked });
+                _autoSwitch.Checked = _settingsStore.IsAutoSwitchEnabled();
+                MessageBox.Show(this, "Auto-Swap konnte nicht gespeichert werden.", "Codex-Konten", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         };
         Controls.Add(_autoSwitch);
@@ -483,10 +483,19 @@ public sealed class AccountManagerForm : Form
         {
             return;
         }
-        AppSettings settings = _settingsStore.Load();
-        _settingsStore.Save(settings with { AutoSwitchEnabled = false });
-        await control.EmergencyStopAsync(CancellationToken.None);
+        string? message = null;
+        try
+        {
+            bool persisted = await _settingsStore.StopAutomaticSwitchesAsync(
+                () => control.EmergencyStopAsync(CancellationToken.None));
+            if (!persisted) message = "Auto-Swap ist für diese Sitzung aus. Die Einstellung konnte nicht gespeichert werden.";
+        }
+        catch (Exception)
+        {
+            message = "Auto-Swap ist für diese Sitzung aus. Der laufende Wechsel konnte nicht vollständig gestoppt werden.";
+        }
         RefreshView();
+        if (message is not null) MessageBox.Show(this, message, "Notfall AUS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void SafeRefresh()
