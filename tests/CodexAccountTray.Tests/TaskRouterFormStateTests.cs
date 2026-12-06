@@ -4,6 +4,28 @@ namespace CodexAccountTray.Tests;
 
 public sealed class TaskRouterFormStateTests
 {
+    [Theory]
+    [InlineData(".")]
+    [InlineData("C:relative")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void RememberedRelativeDirectoryDoesNotSelectTheProcessWorkingDirectory(string? remembered)
+    {
+        Assert.Equal(string.Empty, TaskRouterFormState.RestoreProjectDirectory(remembered));
+        Assert.False(TaskRouterFormState.IsProjectDirectoryReady(remembered));
+    }
+
+    [Fact]
+    public void OnlyExistingAbsoluteProjectDirectoryIsRestored()
+    {
+        string directory = Path.GetFullPath(Path.GetTempPath());
+        Assert.True(TaskRouterFormState.IsProjectDirectoryReady(directory));
+        Assert.Equal(directory, TaskRouterFormState.RestoreProjectDirectory(directory));
+        string absent = Path.Combine(directory, Guid.NewGuid().ToString("N"));
+        Assert.False(TaskRouterFormState.IsProjectDirectoryReady(absent));
+        Assert.Equal(string.Empty, TaskRouterFormState.RestoreProjectDirectory(absent));
+    }
+
     [Fact]
     public void MissingProjectKeepsStartActionsDisabled()
     {
