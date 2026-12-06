@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CodexAccountTray;
 
 public static class LimitTextFormatter
@@ -26,7 +28,14 @@ public static class LimitTextFormatter
             DateTimeOffset local = TimeZoneInfo.ConvertTime(
                 DateTimeOffset.FromUnixTimeSeconds(unixTime),
                 timeZone);
-            reset = $" · neu {local:dd.MM. HH:mm}";
+            string clock = local.ToString("dd.MM. HH:mm", CultureInfo.InvariantCulture);
+            if (timeZone.IsAmbiguousTime(local.DateTime))
+            {
+                // Keep the original instant distinguishable when this clock time occurs twice.
+                clock += " UTC" + local.ToString("zzz", CultureInfo.InvariantCulture);
+            }
+
+            reset = $" · neu {clock}";
         }
 
         return $"{label}: {window.RemainingPercent} % frei{reset}";

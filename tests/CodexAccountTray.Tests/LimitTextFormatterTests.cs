@@ -1,4 +1,5 @@
 using CodexAccountTray;
+using System.Globalization;
 
 namespace CodexAccountTray.Tests;
 
@@ -13,6 +14,44 @@ public sealed class LimitTextFormatterTests
         string text = LimitTextFormatter.Format(window, "5 h", TimeZoneInfo.Utc);
 
         Assert.Equal("5 h: 73 % frei · neu 02.01. 16:20", text);
+    }
+
+    [Theory]
+    [InlineData(0, "UTC+02:00")]
+    [InlineData(1, "UTC+01:00")]
+    public void Format_DisambiguatesTheRepeatedHourAtTheEndOfSummerTime(int utcHour, string offset)
+    {
+        var summerStart = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 29);
+        var summerEnd = TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 3, 0, 0), 10, 25);
+        var adjustment = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+            new DateTime(2026, 1, 1), new DateTime(2026, 12, 31), TimeSpan.FromHours(1), summerStart, summerEnd);
+        var syntheticCentralEurope = TimeZoneInfo.CreateCustomTimeZone(
+            "Fixture-Central-Europe", TimeSpan.FromHours(1), "Fixture", "Standard", "Summer", [adjustment]);
+        var instant = new DateTimeOffset(2026, 10, 25, utcHour, 30, 0, TimeSpan.Zero);
+
+        string text = LimitTextFormatter.Format(
+            new RateLimitWindow(27, instant.ToUnixTimeSeconds(), 300), "5 h", syntheticCentralEurope);
+
+        Assert.Equal($"5 h: 73 % frei · neu 25.10. 02:30 {offset}", text);
+    }
+
+    [Fact]
+    public void Format_UsesTheAppsClockSeparatorsRegardlessOfThreadCulture()
+    {
+        var before = CultureInfo.CurrentCulture;
+        var alternate = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        alternate.DateTimeFormat.TimeSeparator = ".";
+        try
+        {
+            CultureInfo.CurrentCulture = alternate;
+            long reset = new DateTimeOffset(2030, 1, 2, 16, 20, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            Assert.Equal("5 h: 73 % frei · neu 02.01. 16:20",
+                LimitTextFormatter.Format(new RateLimitWindow(27, reset, 300), "5 h", TimeZoneInfo.Utc));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 
     [Theory]
