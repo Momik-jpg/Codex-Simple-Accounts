@@ -532,6 +532,8 @@ public sealed class TaskRouterForm : Form
         _cancellation = new CancellationTokenSource();
         _executeMode = execute;
         _cancelRequested = false;
+        _lastRun = null;
+        _logs.Enabled = false;
         _startedAtUtc = DateTime.UtcNow;
         _elapsedTimer.Start();
         UpdateUi();
@@ -557,10 +559,6 @@ public sealed class TaskRouterForm : Form
                 }
             }
             _report.Text = result.Report + "\r\n\r\n" + TaskRouterLauncher.FormatRequest(request, execute);
-            if (!string.IsNullOrEmpty(settingsWarning))
-            {
-                _report.AppendText("\r\n\r\nHinweis: " + settingsWarning);
-            }
             _status.Text = result.ExitCode == 0 ? "Abgeschlossen." : $"Beendet mit Exit-Code {result.ExitCode}.";
             _status.ForeColor = result.ExitCode == 0 ? Success : Warning;
         }
@@ -578,6 +576,10 @@ public sealed class TaskRouterForm : Form
         }
         finally
         {
+            if (!string.IsNullOrEmpty(settingsWarning))
+            {
+                _report.AppendText("\r\n\r\nHinweis: " + settingsWarning);
+            }
             _elapsedTimer.Stop();
             _cancellation.Dispose();
             _cancellation = null;
