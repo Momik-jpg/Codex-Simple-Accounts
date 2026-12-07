@@ -248,6 +248,14 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         _menu.Items.Add(exit);
     }
 
+    internal static ToolStripMenuItem CreateLiteralAccountMenuItem(string text) =>
+        new(text.Replace("&", "&&", StringComparison.Ordinal))
+        {
+            AccessibleName = text,
+            AutoSize = true,
+            Padding = new Padding(8, 6, 8, 6)
+        };
+
     private ToolStripMenuItem CreateAccountItem(int account, IReadOnlyDictionary<int, AccountLimits> limitsSnapshot)
     {
         bool accountActivity = _taskRouterActivity.IsBusy;
@@ -260,11 +268,7 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
             : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
         string text = $"{_accountStore.DisplayName(account)}  ·  {status}\n" +
                       LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
-        var item = new ToolStripMenuItem(text)
-        {
-            AutoSize = true,
-            Padding = new Padding(8, 6, 8, 6)
-        };
+        var item = CreateLiteralAccountMenuItem(text);
 
         if (loggedIn)
         {

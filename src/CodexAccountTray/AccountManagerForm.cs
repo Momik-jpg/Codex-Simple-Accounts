@@ -24,7 +24,7 @@ public sealed class AccountManagerForm : Form
     private readonly Dictionary<int, AccountCardPanel> _accountCards = [];
     private readonly CheckBox _autoSwitch = new();
     private readonly Panel _accountList = new();
-    private readonly Label _activityStatus = new();
+    private readonly Label _activityStatus = new() { UseMnemonic = false };
     private RoundedButton _addAccountButton = null!;
     private bool _operationInProgress;
     private string? _operationDescription;
@@ -281,6 +281,16 @@ public sealed class AccountManagerForm : Form
         }
     }
 
+    internal static Label CreateAccountNameLabel(string displayName) => new()
+    {
+        Text = displayName,
+        UseMnemonic = false,
+        Font = new Font("Segoe UI Variable Text Semibold", 11),
+        AutoSize = false,
+        Location = new Point(20, 13),
+        Size = new Size(170, 28)
+    };
+
     private AccountCardPanel CreateAccountCard(int account)
     {
         var panel = new AccountCardPanel
@@ -300,13 +310,7 @@ public sealed class AccountManagerForm : Form
         _activeIndicators[account] = indicator;
         panel.Controls.Add(indicator);
 
-        var name = new Label
-        {
-            Font = new Font("Segoe UI Variable Text Semibold", 11),
-            AutoSize = false,
-            Location = new Point(20, 13),
-            Size = new Size(170, 28)
-        };
+        var name = CreateAccountNameLabel(string.Empty);
         _nameLabels[account] = name;
         panel.Controls.Add(name);
 
