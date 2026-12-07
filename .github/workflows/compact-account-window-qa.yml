@@ -16,4 +16,4 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Check the real WinForms controls with synthetic dependencies
-        run: dotnet test tests/CodexAccountTray.Tests/CodexAccountTray.Tests.csproj -c Release --filter FullyQualifiedName~CompactAccountWindowTests --logger "console;verbosity=normal"
+        run: dotnet test tests/CodexAccountTray.Tests/CodexAccountTray.Tests.csproj -c Release --filter 'FullyQualifiedName~CompactAccountWindowTests|FullyQualifiedName~AccountCardPanelTests' --logger "console;verbosity=normal"
