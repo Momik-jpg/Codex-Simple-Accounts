@@ -55,6 +55,7 @@ Voraussetzungen für die App: Windows 10 oder 11 und Codex Desktop.
 ## Sicherheit
 
 - Kontodaten bleiben lokal und werden mit Windows-DPAPI für den aktuellen Benutzer verschlüsselt.
+- Kann Windows eine gespeicherte Kontodatei nicht lesen, bleibt der Eintrag mit «Kontodaten nicht lesbar» sichtbar. Die App lässt die Datei unverändert, lädt die anderen Konten weiter und bietet «Neu anmelden» an.
 - Die App verwendet keinen eigenen WebSocket-Proxy und öffnet keinen Netzwerk-Port.
 - Beim Wechsel wird `~/.codex/auth.json` atomar durch die ausgewählte lokale Anmeldung ersetzt.
 - Der Quellcode enthält keine Kontodaten oder Zugangsschlüssel.

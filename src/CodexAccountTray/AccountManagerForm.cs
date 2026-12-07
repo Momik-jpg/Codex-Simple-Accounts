@@ -100,22 +100,27 @@ public sealed class AccountManagerForm : Form
         var limitsSnapshot = _monitor.Current;
         foreach (int account in accounts)
         {
-            bool loggedIn = _accountStore.IsLoggedIn(account);
-            bool active = _processManager.ActiveAccount == account;
-            bool pending = _processManager.PendingAccount == account;
-            _statusLabels[account].Text = pending
+            AccountSummary info = _accountStore.DescribeAccount(account);
+            bool loggedIn = info.State == AccountLoginState.Available;
+            bool hasSavedLogin = info.State != AccountLoginState.Missing;
+            bool unreadable = info.State == AccountLoginState.Unreadable;
+            bool active = loggedIn && _processManager.ActiveAccount == account;
+            bool pending = loggedIn && _processManager.PendingAccount == account;
+            _statusLabels[account].Text = unreadable
+                ? "Kontodaten nicht lesbar"
+                : pending
                 ? "Kontowechsel läuft …"
                 : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
             _statusLabels[account].ForeColor = active || pending ? Success : Muted;
             _activeIndicators[account].Visible = active || pending;
             _accountCards[account].IsActive = active || pending;
-            var displayName = _accountStore.DisplayName(account);
+            var displayName = info.DisplayName;
             _nameLabels[account].Text = displayName;
-            _loginButtons[account].Text = loggedIn ? "Neu anmelden" : "Anmelden";
-            _loginButtons[account].AccessibleName = loggedIn ? $"{displayName} neu anmelden" : $"{displayName} anmelden";
+            _loginButtons[account].Text = hasSavedLogin ? "Neu anmelden" : "Anmelden";
+            _loginButtons[account].AccessibleName = hasSavedLogin ? $"{displayName} neu anmelden" : $"{displayName} anmelden";
             _logoutButtons[account].AccessibleName = $"{displayName} abmelden";
             _loginButtons[account].Enabled = !_processManager.IsRunning && !accountActivity;
-            _logoutButtons[account].Enabled = loggedIn && !_processManager.IsRunning && !accountActivity;
+            _logoutButtons[account].Enabled = hasSavedLogin && !_processManager.IsRunning && !accountActivity;
             _startButtons[account].Text = pending ? "Wechselt …" : active ? "Codex öffnen" : "Wechseln";
             _startButtons[account].AccessibleName = pending
                 ? $"{displayName}: Kontowechsel läuft"
@@ -124,7 +129,7 @@ public sealed class AccountManagerForm : Form
                                              _processManager.PendingAccount is null && !accountActivity;
 
             limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
-            _limitLabels[account].Text = LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
+            _limitLabels[account].Text = LimitTextFormatter.FormatSnapshot(unreadable ? null : limits, TimeZoneInfo.Local);
         }
 
         _addAccountButton.Enabled = !_processManager.IsRunning && !accountActivity;

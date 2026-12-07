@@ -259,14 +259,23 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
     private ToolStripMenuItem CreateAccountItem(int account, IReadOnlyDictionary<int, AccountLimits> limitsSnapshot)
     {
         bool accountActivity = _taskRouterActivity.IsBusy;
-        bool loggedIn = _accountStore.IsLoggedIn(account);
-        bool active = _processManager.ActiveAccount == account;
-        bool pending = _processManager.PendingAccount == account;
+        AccountSummary info = _accountStore.DescribeAccount(account);
+        bool loggedIn = info.State == AccountLoginState.Available;
+        bool hasSavedLogin = info.State != AccountLoginState.Missing;
+        bool unreadable = info.State == AccountLoginState.Unreadable;
+        bool active = loggedIn && _processManager.ActiveAccount == account;
+        bool pending = loggedIn && _processManager.PendingAccount == account;
         limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
-        string status = pending
+        if (unreadable)
+        {
+            limits = null;
+        }
+        string status = unreadable
+            ? "Kontodaten nicht lesbar"
+            : pending
             ? "ChatGPT wird neu gestartet"
             : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
-        string text = $"{_accountStore.DisplayName(account)}  ·  {status}\n" +
+        string text = $"{info.DisplayName}  ·  {status}\n" +
                       LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
         var item = CreateLiteralAccountMenuItem(text);
 
@@ -280,13 +289,13 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
             item.DropDownItems.Add(start);
         }
 
-        var login = new ToolStripMenuItem(loggedIn ? "Neu anmelden" : "Anmelden")
+        var login = new ToolStripMenuItem(hasSavedLogin ? "Neu anmelden" : "Anmelden")
         {
             Enabled = !accountActivity
         };
         login.Click += async (_, _) => await LoginAsync(account);
         item.DropDownItems.Add(login);
-        if (loggedIn)
+        if (hasSavedLogin)
         {
             var logout = new ToolStripMenuItem("Abmelden")
             {
