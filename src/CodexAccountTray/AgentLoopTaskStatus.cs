@@ -14,6 +14,9 @@ public sealed record AgentLoopTaskStatus(
 
 public sealed class AgentLoopTaskStatusReader
 {
+    // The tray polls this compact status record on its UI thread.
+    private const int MaxStatusBytes = 64 * 1024;
+
     public AgentLoopTaskStatusReader(string? path = null)
     {
         Path = path ?? System.IO.Path.Combine(
@@ -28,12 +31,26 @@ public sealed class AgentLoopTaskStatusReader
     {
         try
         {
-            if (!File.Exists(Path))
+            using FileStream stream = File.OpenRead(Path);
+            long length = stream.Length;
+            if (length == 0 || length > MaxStatusBytes)
             {
                 return null;
             }
+
+            // Bound the read itself as well as the initial size check. If a
+            // writer has extended the file, let the next poll read the new record.
+            var buffer = new byte[(int)length + 1];
+            int count = stream.ReadAtLeast(buffer, buffer.Length, false);
+            if (count == 0 || count == buffer.Length)
+            {
+                return null;
+            }
+
+            using var data = new MemoryStream(buffer, 0, count, writable: false);
+            using var reader = new StreamReader(data, detectEncodingFromByteOrderMarks: true);
             AgentLoopTaskStatus? status = JsonSerializer.Deserialize<AgentLoopTaskStatus>(
-                File.ReadAllText(Path));
+                reader.ReadToEnd());
             return status is
             {
                 SchemaVersion: 1,

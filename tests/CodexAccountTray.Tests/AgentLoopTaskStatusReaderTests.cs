@@ -39,7 +39,44 @@ public sealed class AgentLoopTaskStatusReaderTests : IDisposable
         Assert.Null(reader.Read());
 
         Directory.CreateDirectory(_directory);
-        File.WriteAllText(path, "not json");
+        const string complete = """{"schemaVersion":1,"taskId":"run-42","status":"waiting","reason":"Warten"}""";
+        File.WriteAllText(path, complete[..^1]);
+        Assert.Null(reader.Read());
+
+        File.WriteAllText(path, complete);
+        Assert.Equal("run-42", reader.Read()?.TaskId);
+    }
+
+    [Fact]
+    public void Read_RejectsAnOversizedStatusAndRecoversWhenItIsReplaced()
+    {
+        Directory.CreateDirectory(_directory);
+        string path = Path.Combine(_directory, "task-status.json");
+        const string status = """{"schemaVersion":1,"taskId":"run-42","status":"waiting","reason":"Warten"}""";
+        const int maxStatusBytes = 64 * 1024;
+        var reader = new AgentLoopTaskStatusReader(path);
+
+        // The payload is otherwise valid JSON. Trailing whitespace makes its
+        // size precisely one byte beyond (or exactly at) the supported bound.
+        File.WriteAllText(path, status.PadRight(maxStatusBytes + 1));
+        Assert.Null(reader.Read());
+
+        File.WriteAllText(path, status.PadRight(maxStatusBytes));
+        Assert.Equal("run-42", reader.Read()?.TaskId);
+    }
+
+    [Fact]
+    public void Read_PreservesSupportForStatusFilesWithAnEncodingMarker()
+    {
+        Directory.CreateDirectory(_directory);
+        string path = Path.Combine(_directory, "task-status.json");
+        const string status = """{"schemaVersion":1,"taskId":"run-42","status":"waiting","reason":"Nächste Runde"}""";
+        File.WriteAllText(path, status, System.Text.Encoding.Unicode);
+        var reader = new AgentLoopTaskStatusReader(path);
+        Assert.Equal("Nächste Runde", reader.Read()?.Reason);
+
+        // Fewer than 64 Ki characters, but more than 64 KiB in UTF-16.
+        File.WriteAllText(path, status.PadRight(40 * 1024), System.Text.Encoding.Unicode);
         Assert.Null(reader.Read());
     }
 

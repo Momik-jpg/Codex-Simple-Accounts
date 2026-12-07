@@ -16,4 +16,4 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Check WinForms and settings with temporary test data
-        run: dotnet test tests/CodexAccountTray.Tests/CodexAccountTray.Tests.csproj -c Release --filter 'FullyQualifiedName~AccountCardPanelTests|FullyQualifiedName~AccountCardAccessibilityTests|FullyQualifiedName~AccountNamePresentationTests|FullyQualifiedName~AccountStoreDynamicTests|FullyQualifiedName~SmoothCodexProcessManagerTests|FullyQualifiedName~LimitMonitorTests|FullyQualifiedName~AppSettingsStoreTests|FullyQualifiedName~CorruptSettingsRecoveryTests' --logger "console;verbosity=normal"
+        run: dotnet test tests/CodexAccountTray.Tests/CodexAccountTray.Tests.csproj -c Release --filter 'FullyQualifiedName~AccountCardPanelTests|FullyQualifiedName~AccountCardAccessibilityTests|FullyQualifiedName~AccountNamePresentationTests|FullyQualifiedName~AccountStoreDynamicTests|FullyQualifiedName~SmoothCodexProcessManagerTests|FullyQualifiedName~LimitMonitorTests|FullyQualifiedName~AppSettingsStoreTests|FullyQualifiedName~CorruptSettingsRecoveryTests|FullyQualifiedName~AgentLoopTaskStatusReaderTests' --logger "console;verbosity=normal"
