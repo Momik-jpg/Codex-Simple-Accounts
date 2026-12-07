@@ -181,6 +181,35 @@ public sealed class AppSettingsStoreTests
         }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("\"ProjectFolder\":null,")]
+    [InlineData("\"ProjectFolder\":\"  \",")]
+    public void Load_MissingProjectFolderRestoresDefaultWithoutDiscardingOtherSettings(string folderField)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "settings.json");
+            string json = "{" + folderField + "\"AutoSwitchEnabled\":true,\"FutureSetting\":123}";
+            File.WriteAllText(path, json);
+            var store = new AppSettingsStore(new AppPaths(root));
+
+            AppSettings settings = store.Load();
+
+            Assert.Equal(WindowsUserProfile.Desktop(), settings.ProjectFolder);
+            Assert.True(settings.AutoSwitchEnabled);
+            Assert.Equal(123, settings.FutureFields!["FutureSetting"].GetInt32());
+            Assert.Equal(json, File.ReadAllText(path));
+            Assert.Empty(Directory.GetFiles(root, "settings.json.corrupt-*.bak"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public void Load_NormalizesInvalidRouterPreferences()
     {

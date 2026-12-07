@@ -40,10 +40,15 @@ public sealed class AppSettingsStore
         try
         {
             AppSettings settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsFile))
-                ?? CreateDefaultSettings();
+                ?? throw new JsonException("Die Einstellungen müssen ein JSON-Objekt sein.");
             TaskRouterPreferences router = settings.RouterPreferences;
             return settings with
             {
+                // Older or partial settings may omit the folder while other
+                // preferences are valid and should not be reset.
+                ProjectFolder = string.IsNullOrWhiteSpace(settings.ProjectFolder)
+                    ? WindowsUserProfile.Desktop()
+                    : settings.ProjectFolder,
                 RouterProfile = router.Profile,
                 RouterEffort = router.Effort,
                 RouterMaxSubagents = router.MaxSubagents
