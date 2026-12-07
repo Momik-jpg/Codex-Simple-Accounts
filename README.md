@@ -7,7 +7,7 @@ Eine lokale Windows-App zum Verwalten und Wechseln mehrerer Konten in der Codex-
 ## Funktionen
 
 - Beliebig viele Konten hinzufügen und lokal verwalten
-- Konto- und Wochenlimits regelmässig anzeigen
+- Kontolimits mit der von Codex gemeldeten Dauer anzeigen und ältere Daten als veraltet markieren
 - Automatischer Kontowechsel bei tiefem Restlimit
 - ChatGPT vollständig beenden und mit dem gewählten Konto neu starten
 - Kontonamen aus der lokalen Anmeldung anzeigen
@@ -33,6 +33,8 @@ flowchart LR
 
 Der [Windows-Kandidat v1.6.0](https://github.com/Momik-jpg/Codex-Simple-Accounts/releases/tag/v1.6.0) ist **nicht codesigniert**. Installation, Upgrade, Deinstallation und Kontowechsel sind auf einem echten Windows-PC noch nicht vollständig abgenommen. Für eine erste Beurteilung genügen Quellcode, [CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions) und die [Änderung zur Wiederherstellung beschädigter Einstellungen](https://github.com/Momik-jpg/Codex-Simple-Accounts/pull/4).
 
+**Quell-Build und Release nicht verwechseln.** `build.ps1` baut aus diesem Quellstand Version **1.5.5**, nicht das veröffentlichte Paket **v1.6.0**. Teste den lokalen Build nur in einem leeren Windows-Testprofil oder einer VM. Installiere ihn nicht über eine bestehende v1.6.0-Installation: Dieser Downgrade wurde nicht geprüft.
+
 Wenn du den Kandidaten bewusst testest:
 
 1. Lade `Codex-Konten-Installer.exe` und `SHA256SUMS.txt` aus den Assets **desselben Releases**. Verwende nicht die ältere Datei mit `previous-` im Namen.
@@ -43,6 +45,10 @@ Wenn du den Kandidaten bewusst testest:
    ```
 
 3. Bei abweichender Prüfsumme nicht ausführen. Ein übereinstimmender Hash bestätigt die Datei, ersetzt aber weder Codesignatur noch Abnahme. Teste nach den [offenen Windows-Prüfpunkten](https://github.com/Momik-jpg/Codex-Simple-Accounts/issues/6).
+
+**Archiviertes Paket nur zum Vergleichen:** Wenn du `Codex-Konten-Installer-previous-92877fe.exe` prüfst, berechne den Hash genau dieser Datei und vergleiche ihn mit dem ersten Wert in `SHA256SUMS-previous-92877fe.txt`. Der Dateiname innerhalb der alten Prüfsummendatei ist noch `Codex-Konten-Installer.exe`; er bezeichnet nicht den gleichnamigen aktuellen Kandidaten.
+
+Der GitHub-Check «Windows installer lifecycle» prüft die beiden fest hinterlegten Pakete in einer frischen Windows-Server-VM: Installation, Upgrade, Deinstallation und erneute Installation mit künstlichen Daten. Ein grüner Lauf ersetzt keine Prüfung der Desktop-Oberfläche oder des Kontowechsels auf Windows 11.
 
 Voraussetzungen für die App: Windows 10 oder 11 und Codex Desktop.
 
@@ -59,14 +65,14 @@ Die Prüfsumme für den veröffentlichten Installer steht in dessen GitHub-Relea
 
 Voraussetzungen:
 
-- .NET 9 SDK (Stand des jetzigen Quellcodes; [nicht mehr unterstützt](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core))
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) für den aktuellen Quellstand. Diese Umstellung verändert den bereits veröffentlichten Windows-Kandidaten nicht.
 - Inno Setup 6
 
 ```powershell
 .\build.ps1
 ```
 
-Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt.
+Der Installer wird unter `artifacts/installer/Codex-Konten-Installer.exe` erstellt. Verwende `build.ps1`: Jeder Build packt nur Dateien aus einem neuen Zwischenordner; frühere Publish-Dateien bleiben unberührt. Der vollständige Installer ersetzt eine vorhandene Datei unter `artifacts/installer` erst nach erfolgreicher Kompilierung. Vor dem Ersetzen prüft der Build den Windows-EXE-Kopf und die von Inno Setup deklarierte Mindestlänge der eingebetteten Installationsdaten. Das startet den Installer nicht. Der Build vergleicht danach den SHA-256-Wert der Zieldatei mit dem kompilierten Installer und gibt ihn aus. Das prüft die Dateiübernahme, nicht die Signatur oder Installation.
 
 ## Tests
 

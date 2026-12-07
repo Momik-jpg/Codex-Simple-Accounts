@@ -97,6 +97,7 @@ public sealed class AccountManagerForm : Form
         {
             RebuildAccountCards(accounts);
         }
+        var limitsSnapshot = _monitor.Current;
         foreach (int account in accounts)
         {
             bool loggedIn = _accountStore.IsLoggedIn(account);
@@ -108,29 +109,32 @@ public sealed class AccountManagerForm : Form
             _statusLabels[account].ForeColor = active || pending ? Success : Muted;
             _activeIndicators[account].Visible = active || pending;
             _accountCards[account].IsActive = active || pending;
-            _nameLabels[account].Text = _accountStore.DisplayName(account);
+            var displayName = _accountStore.DisplayName(account);
+            _nameLabels[account].Text = displayName;
             _loginButtons[account].Text = loggedIn ? "Neu anmelden" : "Anmelden";
+            _loginButtons[account].AccessibleName = loggedIn ? $"{displayName} neu anmelden" : $"{displayName} anmelden";
+            _logoutButtons[account].AccessibleName = $"{displayName} abmelden";
             _loginButtons[account].Enabled = !_processManager.IsRunning && !accountActivity;
             _logoutButtons[account].Enabled = loggedIn && !_processManager.IsRunning && !accountActivity;
             _startButtons[account].Text = pending ? "Wechselt …" : active ? "Codex öffnen" : "Wechseln";
+            _startButtons[account].AccessibleName = pending
+                ? $"{displayName}: Kontowechsel läuft"
+                : active ? $"{displayName} in Codex öffnen" : $"{displayName}: In Codex zu diesem Konto wechseln";
             _startButtons[account].Enabled = loggedIn && !_processManager.IsRunning &&
                                              _processManager.PendingAccount is null && !accountActivity;
 
-            _monitor.Current.TryGetValue(account, out AccountLimits? limits);
-            string stale = limits?.IsStale == true ? "  · veraltet" : string.Empty;
-            _limitLabels[account].Text =
-                LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + Environment.NewLine +
-                LimitTextFormatter.Format(limits?.Secondary, "Woche", TimeZoneInfo.Local) + stale;
+            limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
+            _limitLabels[account].Text = LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
         }
 
         _addAccountButton.Enabled = !_processManager.IsRunning && !accountActivity;
-        _autoSwitch.Checked = _settingsStore.Load().AutoSwitchEnabled;
+        _autoSwitch.Checked = _settingsStore.IsAutoSwitchEnabled();
         _autoSwitch.Enabled = !accountActivity;
         _autoSwitch.Text = routerActive
             ? "Auto-Swap gesperrt · Auto-Aufgabe läuft"
             : accountActivity
                 ? "Auto-Swap pausiert · Kontoaktion läuft"
-                : "Auto-Swap: 5 h 1 % · Woche 0 %";
+                : "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
 
         int? pendingAccount = _processManager.PendingAccount;
         _activityStatus.Text = routerActive
@@ -204,7 +208,7 @@ public sealed class AccountManagerForm : Form
         };
         Controls.Add(hint);
 
-        _autoSwitch.Text = "Auto-Swap: 5 h 1 % · Woche 0 %";
+        _autoSwitch.Text = "Auto-Swap: Limit 1 ≤1 % · Limit 2 0 %";
         _autoSwitch.AutoSize = false;
         _autoSwitch.Size = new Size(310, 30);
         _autoSwitch.ForeColor = Color.White;
@@ -212,15 +216,17 @@ public sealed class AccountManagerForm : Form
         _autoSwitch.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
         _autoSwitch.CheckedChanged += (_, _) =>
         {
-            AppSettings current = _settingsStore.Load();
+            bool current = _settingsStore.IsAutoSwitchEnabled();
             if (_taskRouterActivity.IsBusy)
             {
-                _autoSwitch.Checked = current.AutoSwitchEnabled;
+                _autoSwitch.Checked = current;
                 return;
             }
-            if (current.AutoSwitchEnabled != _autoSwitch.Checked)
+            if (current == _autoSwitch.Checked) return;
+            if (!_settingsStore.TrySetAutoSwitchEnabled(_autoSwitch.Checked))
             {
-                _settingsStore.Save(current with { AutoSwitchEnabled = _autoSwitch.Checked });
+                _autoSwitch.Checked = _settingsStore.IsAutoSwitchEnabled();
+                MessageBox.Show(this, "Auto-Swap konnte nicht gespeichert werden.", "Codex-Konten", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         };
         Controls.Add(_autoSwitch);
@@ -296,7 +302,6 @@ public sealed class AccountManagerForm : Form
 
         var name = new Label
         {
-            Text = _accountStore.DisplayName(account),
             Font = new Font("Segoe UI Variable Text Semibold", 11),
             AutoSize = false,
             Location = new Point(20, 13),
@@ -327,21 +332,18 @@ public sealed class AccountManagerForm : Form
         panel.Controls.Add(limits);
 
         var login = CreateButton("Anmelden", new Point(620, 23), new Size(130, 40), false);
-        login.AccessibleName = $"{_accountStore.DisplayName(account)} anmelden";
         login.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         login.Click += async (_, _) => await LoginAsync(account);
         _loginButtons[account] = login;
         panel.Controls.Add(login);
 
         var logout = CreateButton("Abmelden", new Point(760, 23), new Size(98, 40), false);
-        logout.AccessibleName = $"{_accountStore.DisplayName(account)} abmelden";
         logout.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         logout.Click += async (_, _) => await LogoutAsync(account);
         _logoutButtons[account] = logout;
         panel.Controls.Add(logout);
 
         var start = CreateButton("Öffnen", new Point(868, 23), new Size(96, 40), true);
-        start.AccessibleName = $"{_accountStore.DisplayName(account)} in Codex öffnen oder dorthin wechseln";
         start.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         start.Click += async (_, _) => await StartAccountAsync(account);
         _startButtons[account] = start;
@@ -483,10 +485,19 @@ public sealed class AccountManagerForm : Form
         {
             return;
         }
-        AppSettings settings = _settingsStore.Load();
-        _settingsStore.Save(settings with { AutoSwitchEnabled = false });
-        await control.EmergencyStopAsync(CancellationToken.None);
+        string? message = null;
+        try
+        {
+            bool persisted = await _settingsStore.StopAutomaticSwitchesAsync(
+                () => control.EmergencyStopAsync(CancellationToken.None));
+            if (!persisted) message = "Auto-Swap ist für diese Sitzung aus. Die Einstellung konnte nicht gespeichert werden.";
+        }
+        catch (Exception)
+        {
+            message = "Auto-Swap ist für diese Sitzung aus. Der laufende Wechsel konnte nicht vollständig gestoppt werden.";
+        }
         RefreshView();
+        if (message is not null) MessageBox.Show(this, message, "Notfall AUS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void SafeRefresh()

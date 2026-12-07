@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 
 namespace CodexAccountTray;
@@ -10,10 +9,8 @@ public static class AccountProfileReader
         try
         {
             using JsonDocument document = JsonDocument.Parse(auth);
-            string? token = document.RootElement
-                .GetProperty("tokens")
-                .GetProperty("id_token")
-                .GetString();
+            JsonElement tokens = ReadProperty(document.RootElement, "tokens");
+            string? token = ReadString(ReadProperty(tokens, "id_token"));
             if (string.IsNullOrWhiteSpace(token))
             {
                 return null;
@@ -29,14 +26,9 @@ public static class AccountProfileReader
             {
                 using JsonDocument claims = JsonDocument.Parse(payload);
                 JsonElement root = claims.RootElement;
-                if (root.TryGetProperty("https://api.openai.com/profile", out JsonElement profile) &&
-                    profile.TryGetProperty("name", out JsonElement profileName))
-                {
-                    return Clean(profileName.GetString());
-                }
-                return root.TryGetProperty("name", out JsonElement name)
-                    ? Clean(name.GetString())
-                    : null;
+                JsonElement profile = ReadProperty(root, "https://api.openai.com/profile");
+                return Clean(ReadString(ReadProperty(profile, "name")))
+                    ?? Clean(ReadString(ReadProperty(root, "name")));
             }
             finally
             {
@@ -44,7 +36,7 @@ public static class AccountProfileReader
             }
         }
         catch (Exception exception) when (
-            exception is JsonException or FormatException or KeyNotFoundException)
+            exception is JsonException or FormatException)
         {
             return null;
         }
@@ -55,16 +47,23 @@ public static class AccountProfileReader
         try
         {
             using JsonDocument document = JsonDocument.Parse(auth);
-            return document.RootElement
-                .GetProperty("tokens")
-                .GetProperty("account_id")
-                .GetString();
+            JsonElement tokens = ReadProperty(document.RootElement, "tokens");
+            string? accountId = ReadString(ReadProperty(tokens, "account_id"));
+            return string.IsNullOrWhiteSpace(accountId) ? null : accountId;
         }
-        catch (Exception exception) when (exception is JsonException or KeyNotFoundException)
+        catch (JsonException)
         {
             return null;
         }
     }
+
+    private static JsonElement ReadProperty(JsonElement obj, string name) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out JsonElement value)
+            ? value
+            : default;
+
+    private static string? ReadString(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static string? Clean(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -80,14 +80,14 @@ public sealed class AccountCardPanel : Panel
     protected override void OnPaint(PaintEventArgs eventArgs)
     {
         base.OnPaint(eventArgs);
-        if (Width < 2 || Height < 2)
+        int inset = IsActive ? 1 : 0;
+        Rectangle bounds = Rectangle.Inflate(ClientRectangle, -inset - 1, -inset - 1);
+        if (bounds.Width <= 0 || bounds.Height <= 0)
         {
             return;
         }
 
         eventArgs.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        int inset = IsActive ? 1 : 0;
-        Rectangle bounds = Rectangle.Inflate(ClientRectangle, -inset - 1, -inset - 1);
         using GraphicsPath path = CreateRoundedPath(bounds, CornerRadius - inset);
         using var pen = new Pen(IsActive ? ActiveBorderColor : BorderColor, IsActive ? 2f : 1f);
         eventArgs.Graphics.DrawPath(pen, path);
@@ -108,7 +108,7 @@ public sealed class AccountCardPanel : Panel
     private static GraphicsPath CreateRoundedPath(Rectangle rectangle, int radius)
     {
         int safeRadius = Math.Max(1, radius);
-        int diameter = Math.Min(safeRadius * 2, Math.Min(rectangle.Width, rectangle.Height));
+        int diameter = (int)Math.Min(safeRadius * 2L, Math.Min(rectangle.Width, rectangle.Height));
         var path = new GraphicsPath();
         path.AddArc(rectangle.Left, rectangle.Top, diameter, diameter, 180, 90);
         path.AddArc(rectangle.Right - diameter, rectangle.Top, diameter, diameter, 270, 90);

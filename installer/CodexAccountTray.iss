@@ -1,3 +1,7 @@
+#ifndef PublishDirectory
+  #error PublishDirectory must be supplied by build.ps1.
+#endif
+
 #define AppName "Codex-Konten"
 #define AppVersion "1.5.5"
 #define AppExeName "Codex-Konten.exe"
@@ -35,7 +39,7 @@ ChangesEnvironment=yes
 SetupLogging=yes
 
 [Files]
-Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDirectory}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 Type: files; Name: "{userstartup}\Codex-Konten.lnk"

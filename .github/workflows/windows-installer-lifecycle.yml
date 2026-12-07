@@ -1,0 +1,27 @@
+name: Windows installer lifecycle
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-installer-lifecycle.yml
+      - scripts/Test-PublishedInstallerLifecycle.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check both pinned releases on a disposable Windows profile
+        shell: pwsh
+        env:
+          CODEX_INSTALLER_RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/Test-PublishedInstallerLifecycle.ps1
