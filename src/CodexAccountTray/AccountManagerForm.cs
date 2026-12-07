@@ -99,24 +99,33 @@ public sealed class AccountManagerForm : Form
         }
         foreach (int account in accounts)
         {
-            bool loggedIn = _accountStore.IsLoggedIn(account);
-            bool active = _processManager.ActiveAccount == account;
-            bool pending = _processManager.PendingAccount == account;
-            _statusLabels[account].Text = pending
+            AccountSummary info = _accountStore.DescribeAccount(account);
+            bool loggedIn = info.State == AccountLoginState.Available;
+            bool hasSavedLogin = info.State != AccountLoginState.Missing;
+            bool unreadable = info.State == AccountLoginState.Unreadable;
+            bool active = loggedIn && _processManager.ActiveAccount == account;
+            bool pending = loggedIn && _processManager.PendingAccount == account;
+            _statusLabels[account].Text = unreadable
+                ? "Kontodaten nicht lesbar"
+                : pending
                 ? "Kontowechsel läuft …"
                 : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
             _statusLabels[account].ForeColor = active || pending ? Success : Muted;
             _activeIndicators[account].Visible = active || pending;
             _accountCards[account].IsActive = active || pending;
-            _nameLabels[account].Text = _accountStore.DisplayName(account);
-            _loginButtons[account].Text = loggedIn ? "Neu anmelden" : "Anmelden";
+            _nameLabels[account].Text = info.DisplayName;
+            _loginButtons[account].Text = hasSavedLogin ? "Neu anmelden" : "Anmelden";
             _loginButtons[account].Enabled = !_processManager.IsRunning && !accountActivity;
-            _logoutButtons[account].Enabled = loggedIn && !_processManager.IsRunning && !accountActivity;
+            _logoutButtons[account].Enabled = hasSavedLogin && !_processManager.IsRunning && !accountActivity;
             _startButtons[account].Text = pending ? "Wechselt …" : active ? "Codex öffnen" : "Wechseln";
             _startButtons[account].Enabled = loggedIn && !_processManager.IsRunning &&
                                              _processManager.PendingAccount is null && !accountActivity;
 
             _monitor.Current.TryGetValue(account, out AccountLimits? limits);
+            if (unreadable)
+            {
+                limits = null;
+            }
             string stale = limits?.IsStale == true ? "  · veraltet" : string.Empty;
             _limitLabels[account].Text =
                 LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + Environment.NewLine +
