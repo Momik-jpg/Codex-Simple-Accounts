@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -38,6 +39,26 @@ public sealed class CompactAccountWindowTests
             {
                 if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
             }
+        });
+    }
+
+    [Theory]
+    [InlineData(2, 2, false)]
+    [InlineData(3, 4, true)]
+    [InlineData(4, 4, true)]
+    [InlineData(48, 24, true)]
+    public void AccountCardPaintAcceptsTransientOrNormalClientBounds(int width, int height, bool active)
+    {
+        OnSta(() =>
+        {
+            using var card = new AccountCardPanel { Size = new Size(width, height), IsActive = active };
+            Assert.Equal(new Size(width, height), card.ClientSize);
+            using var image = new Bitmap(width, height);
+            using Graphics graphics = Graphics.FromImage(image);
+            using var args = new PaintEventArgs(graphics, card.ClientRectangle);
+            MethodInfo paint = typeof(AccountCardPanel).GetMethod("OnPaint", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.NotNull(paint);
+            paint.Invoke(card, [args]);
         });
     }
 
