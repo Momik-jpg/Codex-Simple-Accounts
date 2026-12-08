@@ -242,6 +242,14 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         _menu.Items.Add(exit);
     }
 
+    internal static ToolStripMenuItem CreateLiteralAccountMenuItem(string text) =>
+        new(text.Replace("&", "&&", StringComparison.Ordinal))
+        {
+            AccessibleName = text,
+            AutoSize = true,
+            Padding = new Padding(8, 6, 8, 6)
+        };
+
     private ToolStripMenuItem CreateAccountItem(int account)
     {
         bool accountActivity = _taskRouterActivity.IsBusy;
@@ -264,11 +272,7 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         string text = $"{info.DisplayName}  ·  {status}\n" +
                       LimitTextFormatter.Format(limits?.Primary, "5 h", TimeZoneInfo.Local) + "\n" +
                       LimitTextFormatter.Format(limits?.Secondary, "Woche", TimeZoneInfo.Local);
-        var item = new ToolStripMenuItem(text)
-        {
-            AutoSize = true,
-            Padding = new Padding(8, 6, 8, 6)
-        };
+        var item = CreateLiteralAccountMenuItem(text);
 
         if (loggedIn)
         {
