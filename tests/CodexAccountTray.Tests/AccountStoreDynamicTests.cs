@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using CodexAccountTray;
@@ -8,31 +7,26 @@ namespace CodexAccountTray.Tests;
 public sealed class AccountStoreDynamicTests
 {
     [Fact]
-    public async Task StartupAndAccountStatusSkipAnUnavailableCredentialWithoutChangingFiles()
+    public async Task StartupAndAccountStatusSkipADamagedDpapiFileWithoutChangingFiles()
     {
         string root = Path.Combine(Path.GetTempPath(), $"AccountStore-{Guid.NewGuid():N}");
         var paths = new AppPaths(root);
-        var writer = new AccountStore(paths);
+        var store = new AccountStore(paths);
         try
         {
-            writer.Save(1, Encoding.UTF8.GetBytes("fixture for the unavailable slot"));
+            store.Save(1, Encoding.UTF8.GetBytes("fixture for the unavailable slot"));
             byte[] healthy = Encoding.UTF8.GetBytes("{\"tokens\":{\"account_id\":\"fixture-account\"}}");
-            writer.Save(8, healthy);
+            store.Save(8, healthy);
             string active = Path.Combine(root, "active-fixture.json");
             File.WriteAllBytes(active, healthy);
-            byte[] unavailableFile = File.ReadAllBytes(paths.AccountFile(1));
+            string damagedPath = paths.AccountFile(1);
+            byte[] protectedFixture = File.ReadAllBytes(damagedPath);
+            byte[] unavailableFile = protectedFixture[..(protectedFixture.Length / 2)];
+            File.WriteAllBytes(damagedPath, unavailableFile);
             byte[] healthyFile = File.ReadAllBytes(paths.AccountFile(8));
 
-            // Inject the same exception that an unavailable Windows protection key produces.
-            // Both stored inputs are ordinary files created by this test, not user credentials.
-            Func<byte[], byte[]> decrypt = data => data.SequenceEqual(unavailableFile)
-                ? throw new CryptographicException("Controlled protection key failure")
-                : CredentialVault.Unprotect(data);
-            ConstructorInfo constructor = typeof(AccountStore).GetConstructor(
-                BindingFlags.Instance | BindingFlags.NonPublic, null,
-                [typeof(AppPaths), typeof(Func<byte[], byte[]>)], null)!;
-            var store = (AccountStore)constructor.Invoke([paths, decrypt]);
-
+            // Windows DPAPI itself must reject the truncated fixture.
+            Assert.Throws<CryptographicException>(() => store.Load(1));
             Assert.Equal(8, store.FindByAuthFile(active));
             File.WriteAllBytes(Path.Combine(paths.SharedCodexHome, "auth.json"), healthy);
             using var manager = new SmoothCodexProcessManager(
@@ -49,13 +43,12 @@ public sealed class AccountStoreDynamicTests
             Assert.False(store.IsLoggedIn(1));
             Assert.True(store.IsLoggedIn(8));
             Assert.Equal(AccountLoginState.Missing, store.DescribeAccount(3).State);
-            Assert.Throws<CryptographicException>(() => store.Load(1));
-            Assert.Equal(unavailableFile, File.ReadAllBytes(paths.AccountFile(1)));
+            Assert.Equal(unavailableFile, File.ReadAllBytes(damagedPath));
             Assert.Equal(healthyFile, File.ReadAllBytes(paths.AccountFile(8)));
             Assert.Equal(healthy, File.ReadAllBytes(active));
 
             // If the user explicitly re-logs in, the next read sees the replacement.
-            writer.Save(1, Encoding.UTF8.GetBytes("{\"tokens\":{\"account_id\":\"fixture-after-login\"}}"));
+            store.Save(1, Encoding.UTF8.GetBytes("{\"tokens\":{\"account_id\":\"fixture-after-login\"}}"));
             Assert.Equal(AccountLoginState.Available, store.DescribeAccount(1).State);
             Assert.True(store.IsLoggedIn(1));
         }

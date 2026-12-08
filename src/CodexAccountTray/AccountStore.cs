@@ -14,16 +14,10 @@ public readonly record struct AccountSummary(string DisplayName, AccountLoginSta
 public sealed class AccountStore
 {
     private readonly AppPaths _paths;
-    private readonly Func<byte[], byte[]> _unprotect;
 
-    public AccountStore(AppPaths paths) : this(paths, CredentialVault.Unprotect)
-    {
-    }
-
-    internal AccountStore(AppPaths paths, Func<byte[], byte[]> unprotect)
+    public AccountStore(AppPaths paths)
     {
         _paths = paths;
-        _unprotect = unprotect;
         _paths.EnsureCreated();
     }
 
@@ -132,7 +126,7 @@ public sealed class AccountStore
         byte[] encrypted = File.ReadAllBytes(PathFor(accountNumber));
         try
         {
-            return _unprotect(encrypted);
+            return CredentialVault.Unprotect(encrypted);
         }
         finally
         {
