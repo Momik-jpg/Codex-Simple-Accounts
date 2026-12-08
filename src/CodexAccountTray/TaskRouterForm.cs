@@ -13,6 +13,14 @@ public sealed record TaskRouterControlState(
 /// <summary>Pure UI-state calculation so busy and validation states stay consistent.</summary>
 public static class TaskRouterFormState
 {
+    public static bool IsProjectDirectoryReady(string? directory) =>
+        !string.IsNullOrWhiteSpace(directory) &&
+        Path.IsPathFullyQualified(directory) &&
+        Directory.Exists(directory);
+
+    public static string RestoreProjectDirectory(string? rememberedDirectory) =>
+        IsProjectDirectoryReady(rememberedDirectory) ? Path.GetFullPath(rememberedDirectory!) : string.Empty;
+
     public static TaskRouterControlState Calculate(
         bool projectReady,
         bool taskReady,
@@ -35,7 +43,7 @@ public static class TaskRouterFormState
         string status;
         if (!projectReady)
         {
-            status = "Bitte einen vorhandenen Projektordner auswählen.";
+            status = "Bitte einen vorhandenen, absoluten Projektordner auswählen.";
         }
         else if (!taskReady)
         {
@@ -137,10 +145,7 @@ public sealed class TaskRouterForm : Form
         _profile.SelectedIndex = Array.IndexOf(TaskRouterPreferences.Profiles, preferences.Profile);
         _effort.SelectedIndex = Array.IndexOf(TaskRouterPreferences.Efforts, preferences.Effort);
         _agents.Value = preferences.MaxSubagents;
-        if (!string.IsNullOrWhiteSpace(initialProjectDirectory) && Directory.Exists(initialProjectDirectory))
-        {
-            _project.Text = Path.GetFullPath(initialProjectDirectory);
-        }
+        _project.Text = TaskRouterFormState.RestoreProjectDirectory(initialProjectDirectory);
 
         Text = "Auto-Aufgabe · Codex Konten";
         ClientSize = new Size(980, 870);
@@ -400,7 +405,7 @@ public sealed class TaskRouterForm : Form
         {
             Description = "Projektordner auswählen",
             UseDescriptionForTitle = true,
-            InitialDirectory = Directory.Exists(_project.Text) ? _project.Text : string.Empty
+            InitialDirectory = TaskRouterFormState.RestoreProjectDirectory(_project.Text.Trim())
         };
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
@@ -606,7 +611,7 @@ public sealed class TaskRouterForm : Form
         try
         {
             string project = _project.Text.Trim();
-            projectReady = Path.IsPathFullyQualified(project) && Directory.Exists(project);
+            projectReady = TaskRouterFormState.IsProjectDirectoryReady(project);
         }
         catch (Exception) when (_project.Text.Length > 0)
         {
@@ -733,7 +738,7 @@ public sealed class TaskRouterForm : Form
 
     private void FocusFirstInvalidInput()
     {
-        if (!Directory.Exists(_project.Text.Trim()))
+        if (!TaskRouterFormState.IsProjectDirectoryReady(_project.Text.Trim()))
         {
             _project.Focus();
         }

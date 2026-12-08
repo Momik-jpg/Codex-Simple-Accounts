@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 
 namespace CodexAccountTray;
@@ -11,9 +12,13 @@ public sealed class LimitMonitor : IDisposable
     private readonly TimeSpan _interval;
     private readonly Func<bool> _autoSwitchEnabled;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private readonly Dictionary<int, AccountLimits> _current = [];
-    private CancellationTokenSource? _runCancellation;
-    private int? _pendingAccount;
+    private FrozenDictionary<int, AccountLimits> _current = FrozenDictionary<int, AccountLimits>.Empty;
+    private readonly object _lifecycle = new();
+    private readonly CancellationTokenSource _shutdown = new();
+    private bool _started;
+    private bool _disposed;
+    private (int From, int To)? _pendingSwitch;
+    private (int From, int? To)? _lastWaitNotice;
 
     public LimitMonitor(
         AppPaths paths,
@@ -32,7 +37,7 @@ public sealed class LimitMonitor : IDisposable
         _processManager.ProcessExited += OnProcessExited;
     }
 
-    public IReadOnlyDictionary<int, AccountLimits> Current => _current;
+    public IReadOnlyDictionary<int, AccountLimits> Current => Volatile.Read(ref _current);
 
     public event EventHandler? LimitsUpdated;
 
@@ -40,17 +45,33 @@ public sealed class LimitMonitor : IDisposable
 
     public void Start()
     {
-        if (_runCancellation is not null)
+        CancellationToken token;
+        lock (_lifecycle)
         {
-            return;
+            if (_started || _disposed)
+            {
+                return;
+            }
+            _started = true;
+            token = _shutdown.Token;
         }
-
-        _runCancellation = new CancellationTokenSource();
-        _ = RunAsync(_runCancellation.Token);
+        _ = RunAsync(token);
     }
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        CancellationTokenSource operation;
+        lock (_lifecycle)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+        }
+        using var linkedCancellation = operation;
+        cancellationToken = linkedCancellation.Token;
+
         if (!await _refreshGate.WaitAsync(0, cancellationToken))
         {
             return;
@@ -62,27 +83,33 @@ public sealed class LimitMonitor : IDisposable
             {
                 control.SynchronizeActiveAccount();
             }
+            var previousSnapshot = Current;
+            var refreshed = new Dictionary<int, AccountLimits>();
             foreach (int account in _store.AccountNumbers)
             {
                 if (!_store.IsLoggedIn(account))
                 {
-                    _current.Remove(account);
                     continue;
                 }
 
                 try
                 {
-                    _current[account] = await ReadAccountAsync(account, cancellationToken);
+                    AccountLimits latest = await ReadAccountAsync(account, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    refreshed[account] = latest;
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    if (_current.TryGetValue(account, out AccountLimits? previous))
+                    if (previousSnapshot.TryGetValue(account, out AccountLimits? previous))
                     {
-                        _current[account] = previous with { IsStale = true };
+                        refreshed[account] = previous with { IsStale = true };
                     }
                 }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            // Readers must see a whole refresh, not individual in-flight writes.
+            Volatile.Write(ref _current, refreshed.ToFrozenDictionary());
             LimitsUpdated?.Invoke(this, EventArgs.Empty);
             await ApplySwitchRuleAsync(cancellationToken);
         }
@@ -94,10 +121,20 @@ public sealed class LimitMonitor : IDisposable
 
     public void Dispose()
     {
+        lock (_lifecycle)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+        }
         _processManager.ProcessExited -= OnProcessExited;
-        _runCancellation?.Cancel();
-        _runCancellation?.Dispose();
-        _refreshGate.Dispose();
+        _shutdown.Cancel();
+        _shutdown.Dispose();
+
+        // Refresh continuations must still release the semaphore. It uses no
+        // wait handle (and therefore no unmanaged resources) in this monitor.
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -137,14 +174,14 @@ public sealed class LimitMonitor : IDisposable
         byte[] credential = _store.Load(account);
         try
         {
-            await File.WriteAllBytesAsync(authFile, credential, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(credential);
-        }
-        try
-        {
+            try
+            {
+                await File.WriteAllBytesAsync(authFile, credential, cancellationToken);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(credential);
+            }
             AccountLimits limits = await _protocol.ReadLimitsAsync(probeHome, cancellationToken);
             if (File.Exists(authFile))
             {
@@ -163,16 +200,24 @@ public sealed class LimitMonitor : IDisposable
 
     private async Task ApplySwitchRuleAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        _pendingSwitch = null;
         if (!_autoSwitchEnabled())
         {
+            _lastWaitNotice = null;
             return;
         }
 
+        var limitsSnapshot = Current;
         int? currentAccount = _processManager.ActiveAccount ?? _processManager.LastAccount;
         if (currentAccount is null ||
-            !_current.TryGetValue(currentAccount.Value, out AccountLimits? currentLimits) ||
-            !currentLimits.RequiresSwitch)
+            !IsFreshExhausted(limitsSnapshot, currentAccount.Value))
         {
+            if (_lastWaitNotice?.From != currentAccount ||
+                (currentAccount is int account && limitsSnapshot.TryGetValue(account, out var limits) && !limits.IsStale))
+            {
+                _lastWaitNotice = null;
+            }
             return;
         }
 
@@ -181,23 +226,38 @@ public sealed class LimitMonitor : IDisposable
             _store.AccountNumbers.Select(account => new AccountAvailability(
                 account,
                 _store.IsLoggedIn(account),
-                _current.TryGetValue(account, out AccountLimits? limits)
-                    ? limits.AvailablePrimaryPercent
-                    : 0)));
+                FreshAvailablePercent(limitsSnapshot, account))));
 
         if (next is null)
         {
-            Notice?.Invoke(this, "Kein weiteres Konto mit verfügbarem 5-Stunden- und Wochenlimit.");
+            if (_autoSwitchEnabled())
+            {
+                NotifyWaiting(currentAccount.Value, null, "Kein weiteres Konto mit ausreichenden freien Limits.");
+            }
+            else
+            {
+                _lastWaitNotice = null;
+            }
             return;
         }
 
-        if (_processManager.IsRunning)
+        bool processRunning = _processManager.IsRunning;
+        // The user can turn Auto-Swap off while the candidates are being checked.
+        if (!_autoSwitchEnabled())
         {
-            _pendingAccount = next;
-            Notice?.Invoke(this, $"{_store.DisplayName(next.Value)} startet nach dem Ende der laufenden Antwort.");
+            _lastWaitNotice = null;
+            return;
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (processRunning)
+        {
+            _pendingSwitch = (currentAccount.Value, next.Value);
+            NotifyWaiting(currentAccount.Value, next.Value, $"{_store.DisplayName(next.Value)} startet nach dem Ende der laufenden Antwort.");
             return;
         }
 
+        _lastWaitNotice = null;
         try
         {
             await _processManager.StartAsync(next.Value, resumeLast: true, cancellationToken);
@@ -213,22 +273,84 @@ public sealed class LimitMonitor : IDisposable
         }
     }
 
+    private void NotifyWaiting(int from, int? to, string message)
+    {
+        var notice = (from, to);
+        if (_lastWaitNotice == notice) return;
+        _lastWaitNotice = notice;
+        Notice?.Invoke(this, message);
+    }
+
+    private static bool IsFreshExhausted(IReadOnlyDictionary<int, AccountLimits> snapshot, int account) =>
+        snapshot.TryGetValue(account, out AccountLimits? limits) && !limits.IsStale && limits.RequiresSwitch;
+
+    private static int FreshAvailablePercent(IReadOnlyDictionary<int, AccountLimits> snapshot, int account) =>
+        snapshot.TryGetValue(account, out AccountLimits? limits) && !limits.IsStale
+            ? limits.AvailablePrimaryPercent
+            : 0;
+
     private async void OnProcessExited(object? sender, EventArgs eventArgs)
     {
-        int? next = _pendingAccount;
-        _pendingAccount = null;
-        if (next is null)
+        CancellationToken token;
+        lock (_lifecycle)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            token = _shutdown.Token;
+        }
+
+        // A refresh in progress will reconsider the switch using its new snapshot.
+        try
+        {
+            if (!_refreshGate.Wait(0, token))
+            {
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             return;
         }
 
         try
         {
-            await _processManager.StartAsync(next.Value, resumeLast: true, CancellationToken.None);
+            if (_pendingSwitch is not { } pending)
+            {
+                return;
+            }
+
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (_processManager.IsRunning)
+                {
+                    return;
+                }
+                _pendingSwitch = null;
+                var snapshot = Current;
+                int? current = _processManager.ActiveAccount ?? _processManager.LastAccount;
+                if (!_autoSwitchEnabled() || current != pending.From ||
+                    !_store.IsLoggedIn(pending.From) || !IsFreshExhausted(snapshot, pending.From) ||
+                    !_store.IsLoggedIn(pending.To) || FreshAvailablePercent(snapshot, pending.To) <= 1)
+                {
+                    return;
+                }
+
+                await _processManager.StartAsync(pending.To, resumeLast: true, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception)
+            {
+                Notice?.Invoke(this, $"Wechsel zu {_store.DisplayName(pending.To)} fehlgeschlagen: {exception.Message}");
+            }
         }
-        catch (Exception exception)
+        finally
         {
-            Notice?.Invoke(this, $"Wechsel zu {_store.DisplayName(next.Value)} fehlgeschlagen: {exception.Message}");
+            _refreshGate.Release();
         }
     }
 }

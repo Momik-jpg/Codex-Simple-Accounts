@@ -60,7 +60,14 @@ public sealed class CodexProtocolClient : ICodexProtocolClient
             {
                 using JsonDocument message = JsonDocument.Parse(line);
                 JsonElement root = message.RootElement;
-                if (!root.TryGetProperty("id", out JsonElement id) || id.GetInt32() != 2)
+                // The stream also carries notifications and requests in the other
+                // direction; only a response echoing our numeric ID is a limit result.
+                if (root.ValueKind != JsonValueKind.Object ||
+                    root.TryGetProperty("method", out _) ||
+                    !root.TryGetProperty("id", out JsonElement id) ||
+                    id.ValueKind != JsonValueKind.Number ||
+                    !id.TryGetInt32(out int responseId) ||
+                    responseId != 2)
                 {
                     continue;
                 }
@@ -115,6 +122,11 @@ public sealed class CodexProtocolClient : ICodexProtocolClient
         }
 
         int used = window.GetProperty("usedPercent").GetInt32();
+        if (used < 0)
+        {
+            throw new InvalidDataException("Codex meldete einen negativen Limitverbrauch.");
+        }
+
         long? resetsAt = ReadNullableInt64(window, "resetsAt");
         long? duration = ReadNullableInt64(window, "windowDurationMins");
         return new RateLimitWindow(used, resetsAt, duration);
@@ -123,8 +135,9 @@ public sealed class CodexProtocolClient : ICodexProtocolClient
     private static long? ReadNullableInt64(JsonElement parent, string propertyName)
     {
         return parent.TryGetProperty(propertyName, out JsonElement value) &&
-               value.ValueKind == JsonValueKind.Number
-            ? value.GetInt64()
+               value.ValueKind == JsonValueKind.Number &&
+               value.TryGetInt64(out long number)
+            ? number
             : null;
     }
 }
