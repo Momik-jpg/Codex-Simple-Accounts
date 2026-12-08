@@ -31,7 +31,7 @@ flowchart LR
 
 ## Installation
 
-Der [Windows-Kandidat v1.6.0](https://github.com/Momik-jpg/Codex-Simple-Accounts/releases/tag/v1.6.0) ist **nicht codesigniert**. Installation, Upgrade, Deinstallation und Kontowechsel sind auf einem echten Windows-PC noch nicht vollständig abgenommen. Für eine erste Beurteilung genügen Quellcode, [CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions) und die [Änderung zur Wiederherstellung beschädigter Einstellungen](https://github.com/Momik-jpg/Codex-Simple-Accounts/pull/4).
+Der [Windows-Kandidat v1.6.0](https://github.com/Momik-jpg/Codex-Simple-Accounts/releases/tag/v1.6.0) ist **nicht codesigniert**. Die Abnahme der Desktop-Oberfläche und des Kontowechsels auf Windows 11 ist noch offen. Für eine erste Beurteilung genügen Quellcode, [CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions) und die [Änderung zur Wiederherstellung beschädigter Einstellungen](https://github.com/Momik-jpg/Codex-Simple-Accounts/pull/4).
 
 **Quell-Build und Release nicht verwechseln.** `build.ps1` baut aus diesem Quellstand Version **1.5.5**, nicht das veröffentlichte Paket **v1.6.0**. Teste den lokalen Build nur in einem leeren Windows-Testprofil oder einer VM. Installiere ihn nicht über eine bestehende v1.6.0-Installation: Dieser Downgrade wurde nicht geprüft.
 
@@ -48,7 +48,7 @@ Wenn du den Kandidaten bewusst testest:
 
 **Archiviertes Paket nur zum Vergleichen:** Wenn du `Codex-Konten-Installer-previous-92877fe.exe` prüfst, berechne den Hash genau dieser Datei und vergleiche ihn mit dem ersten Wert in `SHA256SUMS-previous-92877fe.txt`. Der Dateiname innerhalb der alten Prüfsummendatei ist noch `Codex-Konten-Installer.exe`; er bezeichnet nicht den gleichnamigen aktuellen Kandidaten.
 
-Der GitHub-Check «Windows installer lifecycle» prüft die beiden fest hinterlegten Pakete in einer frischen Windows-Server-VM: Installation, Upgrade, Deinstallation und erneute Installation mit künstlichen Daten. Ein grüner Lauf ersetzt keine Prüfung der Desktop-Oberfläche oder des Kontowechsels auf Windows 11.
+Die [Installerprüfung vom 8. Dezember 2026](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions/runs/48059113136) bestand auf einer frischen Windows-Server-2025-VM mit Testdaten. Sie prüfte die Neuinstallation von v1.6.0, das Upgrade von v1.5.5, die Deinstallation und die erneute Installation. Dabei blieben die Testdaten erhalten, und die Deinstallation entfernte den Autostart.
 
 Voraussetzungen für die App: Windows 10 oder 11 und Codex Desktop.
 
