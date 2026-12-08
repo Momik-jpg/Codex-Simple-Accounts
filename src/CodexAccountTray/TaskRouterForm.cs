@@ -768,6 +768,17 @@ public sealed class TaskRouterForm : Form
         }
     }
 
+    protected override bool ProcessDialogKey(Keys keyData)
+    {
+        // WinForms processes Escape before KeyDown and the Close button is disabled during a run.
+        if (keyData == Keys.Escape && _cancellation is not null)
+        {
+            RequestCancellation();
+            return true;
+        }
+        return base.ProcessDialogKey(keyData);
+    }
+
     private void OnShortcutKeyDown(object? sender, KeyEventArgs eventArgs)
     {
         if (eventArgs.KeyCode == Keys.Escape)

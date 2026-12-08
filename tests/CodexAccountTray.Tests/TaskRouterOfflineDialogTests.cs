@@ -7,14 +7,21 @@ namespace CodexAccountTray.Tests;
 public sealed class TaskRouterOfflineDialogTests
 {
     [Fact]
-    public void MissingRouterFilesReleaseTheLockAndLeaveTheDialogReadyForRetry()
+    public void MissingRouterFilesReleaseTheLockAndLeaveTheDialogReadyForRetry() =>
+        RunOnStaThread(VerifyRetryAfterMissingRouterFiles);
+
+    [Fact]
+    public void EscapeCancelsAnActiveDialogThroughWinFormsPreprocessing() =>
+        RunOnStaThread(VerifyEscapeDuringActiveRun);
+
+    private static void RunOnStaThread(Action verify)
     {
         ExceptionDispatchInfo? failure = null;
         var uiThread = new Thread(() =>
         {
             try
             {
-                VerifyRetryAfterMissingRouterFiles();
+                verify();
             }
             catch (Exception exception)
             {
@@ -77,7 +84,7 @@ public sealed class TaskRouterOfflineDialogTests
                         Assert.False(GetControl<Button>(form, "_cancel").Enabled);
                     }
 
-                    form.CancelButton!.PerformClick();
+                    Assert.True(PreprocessEscape(report));
                 }
                 catch (Exception exception)
                 {
@@ -98,6 +105,48 @@ public sealed class TaskRouterOfflineDialogTests
         {
             root.Delete(recursive: true);
         }
+    }
+
+    private static void VerifyEscapeDuringActiveRun()
+    {
+        string unusedDirectory = Path.Combine(Path.GetTempPath(), $"codex-router-escape-{Guid.NewGuid():N}");
+        var launcher = new TaskRouterLauncher(
+            new CodexCommand(Path.Combine(unusedDirectory, "never-run.exe"), []),
+            routerDirectory: unusedDirectory,
+            runsDirectory: unusedDirectory);
+        using var form = new TaskRouterForm(launcher,
+            () => throw new InvalidOperationException("Escape must not launch Codex."),
+            new TaskRouterActivity(), () => null);
+        using var cancellation = new CancellationTokenSource();
+        const BindingFlags InstancePrivate = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo activeRun = typeof(TaskRouterForm).GetField("_cancellation", InstancePrivate)!;
+
+        form.Show();
+        activeRun.SetValue(form, cancellation);
+        try
+        {
+            typeof(TaskRouterForm).GetMethod("UpdateUi", InstancePrivate)!.Invoke(form, [false]);
+            Assert.False(GetControl<Button>(form, "_close").Enabled);
+            Assert.True(GetControl<Button>(form, "_cancel").Enabled);
+
+            var report = GetControl<TextBox>(form, "_report");
+            Assert.True(PreprocessEscape(report));
+            Assert.True(cancellation.IsCancellationRequested, "Escape must request cancellation while the dialog is busy.");
+            Assert.True(form.Visible);
+            Assert.False(GetControl<Button>(form, "_cancel").Enabled);
+        }
+        finally
+        {
+            activeRun.SetValue(form, null);
+            form.Close();
+        }
+    }
+
+    private static bool PreprocessEscape(Control control)
+    {
+        const int WmKeyDown = 0x0100;
+        var message = Message.Create(control.Handle, WmKeyDown, (IntPtr)(int)Keys.Escape, IntPtr.Zero);
+        return control.PreProcessMessage(ref message);
     }
 
     private static T GetControl<T>(TaskRouterForm form, string name) where T : Control =>
