@@ -24,7 +24,7 @@ public sealed class AccountManagerForm : Form
     private readonly Dictionary<int, AccountCardPanel> _accountCards = [];
     private readonly CheckBox _autoSwitch = new();
     private readonly Panel _accountList = new();
-    private readonly Label _activityStatus = new();
+    private readonly Label _activityStatus = new() { UseMnemonic = false };
     private RoundedButton _addAccountButton = null!;
     private bool _operationInProgress;
     private string? _operationDescription;
@@ -100,22 +100,27 @@ public sealed class AccountManagerForm : Form
         var limitsSnapshot = _monitor.Current;
         foreach (int account in accounts)
         {
-            bool loggedIn = _accountStore.IsLoggedIn(account);
-            bool active = _processManager.ActiveAccount == account;
-            bool pending = _processManager.PendingAccount == account;
-            _statusLabels[account].Text = pending
+            AccountSummary info = _accountStore.DescribeAccount(account);
+            bool loggedIn = info.State == AccountLoginState.Available;
+            bool hasSavedLogin = info.State != AccountLoginState.Missing;
+            bool unreadable = info.State == AccountLoginState.Unreadable;
+            bool active = loggedIn && _processManager.ActiveAccount == account;
+            bool pending = loggedIn && _processManager.PendingAccount == account;
+            _statusLabels[account].Text = unreadable
+                ? "Kontodaten nicht lesbar"
+                : pending
                 ? "Kontowechsel läuft …"
                 : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
             _statusLabels[account].ForeColor = active || pending ? Success : Muted;
             _activeIndicators[account].Visible = active || pending;
             _accountCards[account].IsActive = active || pending;
-            var displayName = _accountStore.DisplayName(account);
+            string displayName = info.DisplayName;
             _nameLabels[account].Text = displayName;
-            _loginButtons[account].Text = loggedIn ? "Neu anmelden" : "Anmelden";
-            _loginButtons[account].AccessibleName = loggedIn ? $"{displayName} neu anmelden" : $"{displayName} anmelden";
+            _loginButtons[account].Text = hasSavedLogin ? "Neu anmelden" : "Anmelden";
+            _loginButtons[account].AccessibleName = hasSavedLogin ? $"{displayName} neu anmelden" : $"{displayName} anmelden";
             _logoutButtons[account].AccessibleName = $"{displayName} abmelden";
             _loginButtons[account].Enabled = !_processManager.IsRunning && !accountActivity;
-            _logoutButtons[account].Enabled = loggedIn && !_processManager.IsRunning && !accountActivity;
+            _logoutButtons[account].Enabled = hasSavedLogin && !_processManager.IsRunning && !accountActivity;
             _startButtons[account].Text = pending ? "Wechselt …" : active ? "Codex öffnen" : "Wechseln";
             _startButtons[account].AccessibleName = pending
                 ? $"{displayName}: Kontowechsel läuft"
@@ -124,6 +129,10 @@ public sealed class AccountManagerForm : Form
                                              _processManager.PendingAccount is null && !accountActivity;
 
             limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
+            if (unreadable)
+            {
+                limits = null;
+            }
             _limitLabels[account].Text = LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
         }
 
@@ -281,6 +290,16 @@ public sealed class AccountManagerForm : Form
         }
     }
 
+    internal static Label CreateAccountNameLabel(string displayName) => new()
+    {
+        Text = displayName,
+        UseMnemonic = false,
+        Font = new Font("Segoe UI Variable Text Semibold", 11),
+        AutoSize = false,
+        Location = new Point(20, 13),
+        Size = new Size(170, 28)
+    };
+
     private AccountCardPanel CreateAccountCard(int account)
     {
         var panel = new AccountCardPanel
@@ -300,13 +319,7 @@ public sealed class AccountManagerForm : Form
         _activeIndicators[account] = indicator;
         panel.Controls.Add(indicator);
 
-        var name = new Label
-        {
-            Font = new Font("Segoe UI Variable Text Semibold", 11),
-            AutoSize = false,
-            Location = new Point(20, 13),
-            Size = new Size(170, 28)
-        };
+        var name = CreateAccountNameLabel(string.Empty);
         _nameLabels[account] = name;
         panel.Controls.Add(name);
 

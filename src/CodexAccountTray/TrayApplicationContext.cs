@@ -248,23 +248,36 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
         _menu.Items.Add(exit);
     }
 
-    private ToolStripMenuItem CreateAccountItem(int account, IReadOnlyDictionary<int, AccountLimits> limitsSnapshot)
-    {
-        bool accountActivity = _taskRouterActivity.IsBusy;
-        bool loggedIn = _accountStore.IsLoggedIn(account);
-        bool active = _processManager.ActiveAccount == account;
-        bool pending = _processManager.PendingAccount == account;
-        limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
-        string status = pending
-            ? "ChatGPT wird neu gestartet"
-            : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
-        string text = $"{_accountStore.DisplayName(account)}  ·  {status}\n" +
-                      LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
-        var item = new ToolStripMenuItem(text)
+    internal static ToolStripMenuItem CreateLiteralAccountMenuItem(string text) =>
+        new(text.Replace("&", "&&", StringComparison.Ordinal))
         {
+            AccessibleName = text,
             AutoSize = true,
             Padding = new Padding(8, 6, 8, 6)
         };
+
+    private ToolStripMenuItem CreateAccountItem(int account, IReadOnlyDictionary<int, AccountLimits> limitsSnapshot)
+    {
+        bool accountActivity = _taskRouterActivity.IsBusy;
+        AccountSummary info = _accountStore.DescribeAccount(account);
+        bool loggedIn = info.State == AccountLoginState.Available;
+        bool hasSavedLogin = info.State != AccountLoginState.Missing;
+        bool unreadable = info.State == AccountLoginState.Unreadable;
+        bool active = loggedIn && _processManager.ActiveAccount == account;
+        bool pending = loggedIn && _processManager.PendingAccount == account;
+        limitsSnapshot.TryGetValue(account, out AccountLimits? limits);
+        if (unreadable)
+        {
+            limits = null;
+        }
+        string status = unreadable
+            ? "Kontodaten nicht lesbar"
+            : pending
+            ? "ChatGPT wird neu gestartet"
+            : active ? "Aktiv" : loggedIn ? "Angemeldet" : "Nicht angemeldet";
+        string text = $"{info.DisplayName}  ·  {status}\n" +
+                      LimitTextFormatter.FormatSnapshot(limits, TimeZoneInfo.Local);
+        var item = CreateLiteralAccountMenuItem(text);
 
         if (loggedIn)
         {
@@ -276,13 +289,13 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
             item.DropDownItems.Add(start);
         }
 
-        var login = new ToolStripMenuItem(loggedIn ? "Neu anmelden" : "Anmelden")
+        var login = new ToolStripMenuItem(hasSavedLogin ? "Neu anmelden" : "Anmelden")
         {
             Enabled = !accountActivity
         };
         login.Click += async (_, _) => await LoginAsync(account);
         item.DropDownItems.Add(login);
-        if (loggedIn)
+        if (hasSavedLogin)
         {
             var logout = new ToolStripMenuItem("Abmelden")
             {

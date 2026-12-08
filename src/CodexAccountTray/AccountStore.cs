@@ -2,6 +2,15 @@ using System.Security.Cryptography;
 
 namespace CodexAccountTray;
 
+public enum AccountLoginState
+{
+    Missing,
+    Available,
+    Unreadable
+}
+
+public readonly record struct AccountSummary(string DisplayName, AccountLoginState State);
+
 public sealed class AccountStore
 {
     private readonly AppPaths _paths;
@@ -12,7 +21,12 @@ public sealed class AccountStore
         _paths.EnsureCreated();
     }
 
-    public bool IsLoggedIn(int accountNumber) => File.Exists(PathFor(accountNumber));
+    public bool IsLoggedIn(int accountNumber)
+    {
+        AccountLoginState state = TryReadStoredCredential(accountNumber, out byte[] auth);
+        CryptographicOperations.ZeroMemory(auth);
+        return state == AccountLoginState.Available;
+    }
 
     public IReadOnlyList<int> AccountNumbers => Directory.Exists(_paths.Accounts)
         ? Directory.EnumerateFiles(_paths.Accounts, "account-*.dat")
@@ -25,16 +39,17 @@ public sealed class AccountStore
 
     public int NextAccountNumber() => AccountNumbers.DefaultIfEmpty(0).Max() + 1;
 
-    public string DisplayName(int accountNumber)
+    public string DisplayName(int accountNumber) => DescribeAccount(accountNumber).DisplayName;
+
+    public AccountSummary DescribeAccount(int accountNumber)
     {
-        if (!IsLoggedIn(accountNumber))
-        {
-            return $"Konto {accountNumber}";
-        }
-        byte[] auth = Load(accountNumber);
+        string fallback = $"Konto {accountNumber}";
+        AccountLoginState state = TryReadStoredCredential(accountNumber, out byte[] auth);
         try
         {
-            return AccountProfileReader.ReadName(auth) ?? $"Konto {accountNumber}";
+            return new AccountSummary(
+                state == AccountLoginState.Available ? AccountProfileReader.ReadName(auth) ?? fallback : fallback,
+                state);
         }
         finally
         {
@@ -42,7 +57,9 @@ public sealed class AccountStore
         }
     }
 
-    public int? FindByAuthFile(string authFile)
+    public int? FindByAuthFile(string authFile) => FindByAuthFile(authFile, matchWithoutAccountId: false);
+
+    internal int? FindByAuthFile(string authFile, bool matchWithoutAccountId)
     {
         if (!File.Exists(authFile))
         {
@@ -52,12 +69,20 @@ public sealed class AccountStore
         try
         {
             string? activeId = AccountProfileReader.ReadAccountId(active);
+            if (activeId is null && !matchWithoutAccountId)
+            {
+                return null;
+            }
             foreach (int account in AccountNumbers)
             {
-                byte[] stored = Load(account);
+                if (TryReadStoredCredential(account, out byte[] stored) != AccountLoginState.Available)
+                {
+                    continue;
+                }
                 try
                 {
-                    if (activeId is not null && AccountProfileReader.ReadAccountId(stored) == activeId)
+                    if (activeId is not null ? AccountProfileReader.ReadAccountId(stored) == activeId
+                        : CryptographicOperations.FixedTimeEquals(stored, active))
                     {
                         return account;
                     }
@@ -106,6 +131,26 @@ public sealed class AccountStore
         finally
         {
             CryptographicOperations.ZeroMemory(encrypted);
+        }
+    }
+
+    private AccountLoginState TryReadStoredCredential(int accountNumber, out byte[] credential)
+    {
+        try
+        {
+            credential = Load(accountNumber);
+            return AccountLoginState.Available;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            credential = [];
+            return AccountLoginState.Missing;
+        }
+        catch (Exception exception) when (exception is CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            // Treat this slot as unavailable, but retain the file for recovery.
+            credential = [];
+            return AccountLoginState.Unreadable;
         }
     }
 

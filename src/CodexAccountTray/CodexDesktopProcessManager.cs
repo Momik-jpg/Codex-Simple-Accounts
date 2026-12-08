@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
 
 namespace CodexAccountTray;
 
@@ -232,60 +231,6 @@ public sealed class CodexDesktopProcessManager : ICodexProcessManager
         _runtime.Launch();
     }
 
-    private int? DetectActiveAccount()
-    {
-        string authFile = Path.Combine(ActiveCodexHome, "auth.json");
-        if (!File.Exists(authFile))
-        {
-            return null;
-        }
-
-        byte[] active = File.ReadAllBytes(authFile);
-        try
-        {
-            string? activeAccountId = ReadAccountId(active);
-            foreach (int account in Enumerable.Range(1, 4).Where(_store.IsLoggedIn))
-            {
-                byte[] stored = _store.Load(account);
-                try
-                {
-                    string? storedAccountId = ReadAccountId(stored);
-                    if (activeAccountId is not null && storedAccountId == activeAccountId ||
-                        activeAccountId is null && stored.SequenceEqual(active))
-                    {
-                        return account;
-                    }
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(stored);
-                }
-            }
-            return null;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(active);
-        }
-    }
-
-    private static string? ReadAccountId(byte[] auth)
-    {
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(auth);
-            return document.RootElement
-                .GetProperty("tokens")
-                .GetProperty("account_id")
-                .GetString();
-        }
-        catch (KeyNotFoundException)
-        {
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    private int? DetectActiveAccount() =>
+        _store.FindByAuthFile(Path.Combine(ActiveCodexHome, "auth.json"), matchWithoutAccountId: true);
 }

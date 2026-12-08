@@ -4,12 +4,13 @@ namespace CodexAccountTray.Tests;
 
 public sealed class CorruptSettingsRecoveryTests
 {
-    [Fact]
-    public void Load_CorruptSettings_PreservesBackupAndReturnsDefaults()
+    [Theory]
+    [InlineData("{ invalid json")]
+    [InlineData("null")]
+    public void Load_CorruptSettings_PreservesBackupAndReturnsDefaults(string corruptContent)
     {
         string root = Path.Combine(Path.GetTempPath(), $"CodexSettings-{Guid.NewGuid():N}");
         string settingsPath = Path.Combine(root, "settings.json");
-        const string corruptContent = "{ invalid json";
 
         Directory.CreateDirectory(root);
         File.WriteAllText(settingsPath, corruptContent);
