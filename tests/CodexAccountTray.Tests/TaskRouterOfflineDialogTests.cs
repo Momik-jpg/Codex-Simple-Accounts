@@ -14,6 +14,28 @@ public sealed class TaskRouterOfflineDialogTests
     public void EscapeCancelsAnActiveDialogThroughWinFormsPreprocessing() =>
         RunOnStaThread(VerifyEscapeDuringActiveRun);
 
+    [Fact]
+    public void BrowseButtonsExposeTheirDifferentDestinationsToAssistiveTechnology() =>
+        RunOnStaThread(() =>
+        {
+            var unusedDirectory = Path.Combine(Path.GetTempPath(), $"codex-router-browse-{Guid.NewGuid():N}");
+            var launcher = new TaskRouterLauncher(
+                new CodexCommand(Path.Combine(unusedDirectory, "never-run.exe"), []),
+                routerDirectory: unusedDirectory,
+                runsDirectory: unusedDirectory);
+            using var form = new TaskRouterForm(launcher,
+                () => throw new InvalidOperationException("Inspecting button names must not launch Codex."),
+                new TaskRouterActivity(), () => null);
+            form.Show();
+
+            var project = GetControl<Button>(form, "_projectBrowse").AccessibilityObject;
+            var policy = GetControl<Button>(form, "_policyBrowse").AccessibilityObject;
+            Assert.Equal(["Auswählen … (Projektordner)", "Auswählen … (Routing-Regeln)"],
+                new[] { project.Name, policy.Name });
+            Assert.Equal(AccessibleRole.PushButton, project.Role);
+            Assert.Equal(AccessibleRole.PushButton, policy.Role);
+        });
+
     private static void RunOnStaThread(Action verify)
     {
         ExceptionDispatchInfo? failure = null;
