@@ -142,6 +142,92 @@ public sealed class TaskRouterOfflineDialogTests
         }
     }
 
+    [Fact]
+    public void RepeatedOpeningRestoresTheSameModalDialogAndItsDraft() =>
+        RunOnStaThread(VerifyDialogReuse);
+
+    private static void VerifyDialogReuse()
+    {
+        var root = Directory.CreateTempSubdirectory("codex-router-reuse-");
+        try
+        {
+            var project = root.CreateSubdirectory("project");
+            var paths = new AppPaths(root.FullName);
+            var settings = new AppSettingsStore(paths);
+            settings.Save(new AppSettings(project.FullName));
+            var command = new CodexCommand(Path.Combine(root.FullName, "never-run.exe"), []);
+            var process = new CodexProcessManager(paths, new AccountStore(paths), command, project.FullName);
+            var activity = new TaskRouterActivity();
+            Action<Form> open = TaskRouterIntegration.CreateOpenHandler(command, process, settings, activity);
+
+            using var owner = new Form();
+            TaskRouterIntegration.Attach(owner, open);
+            var button = Assert.IsType<RoundedButton>(owner.Controls["AutoTaskRouterButton"]);
+            owner.Show();
+
+            TaskRouterForm[] Dialogs() =>
+                owner.OwnedForms.OfType<TaskRouterForm>().ToArray();
+
+            void CloseDialogs()
+            {
+                foreach (var dialog in Dialogs())
+                {
+                    dialog.Close();
+                }
+            }
+
+            ExceptionDispatchInfo? failure = null;
+            using var watchdog = new System.Windows.Forms.Timer { Interval = 5000 };
+            watchdog.Tick += (_, _) =>
+            {
+                watchdog.Stop();
+                failure ??= ExceptionDispatchInfo.Capture(new TimeoutException("Router dialog did not close."));
+                CloseDialogs();
+            };
+
+            TaskRouterForm? router = null;
+            owner.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    router = Assert.Single(Dialogs());
+                    var task = GetControl<TextBox>(router, "_task");
+                    task.Text = "Ein fiktiver Auftrag.";
+                    router.WindowState = FormWindowState.Minimized;
+                    Assert.Equal(FormWindowState.Minimized, router.WindowState);
+
+                    open(owner);
+                    Assert.Same(router, Assert.Single(Dialogs()));
+                    Assert.Equal(FormWindowState.Normal, router.WindowState);
+                    Assert.Equal("Ein fiktiver Auftrag.", task.Text);
+                }
+                catch (Exception exception)
+                {
+                    failure ??= ExceptionDispatchInfo.Capture(exception);
+                }
+                finally
+                {
+                    CloseDialogs();
+                }
+            }));
+
+            watchdog.Start();
+            button.PerformClick();
+            watchdog.Stop();
+            failure?.Throw();
+            Assert.NotNull(router);
+            Assert.True(router.IsDisposed);
+            Assert.Empty(Dialogs());
+            Assert.False(activity.IsBusy);
+            Assert.False(process.IsRunning);
+            Assert.Empty(project.EnumerateFileSystemInfos());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private static bool PreprocessEscape(Control control)
     {
         const int WmKeyDown = 0x0100;
