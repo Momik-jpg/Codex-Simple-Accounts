@@ -15,7 +15,7 @@ public sealed class TaskRouterOfflineDialogTests
         RunOnStaThread(VerifyEscapeDuringActiveRun);
 
     [Fact]
-    public void BrowseButtonsExposeTheirDifferentDestinationsToAssistiveTechnology() =>
+    public void TaskInputAndBrowseButtonsHaveDescriptiveAccessibleNames() =>
         RunOnStaThread(() =>
         {
             var unusedDirectory = Path.Combine(Path.GetTempPath(), $"codex-router-browse-{Guid.NewGuid():N}");
@@ -30,10 +30,16 @@ public sealed class TaskRouterOfflineDialogTests
 
             var project = GetControl<Button>(form, "_projectBrowse").AccessibilityObject;
             var policy = GetControl<Button>(form, "_policyBrowse").AccessibilityObject;
-            Assert.Equal(["Auswählen … (Projektordner)", "Auswählen … (Routing-Regeln)"],
-                new[] { project.Name, policy.Name });
+            Assert.Equal("Auswählen … (Projektordner)", project.Name);
+            Assert.Equal("Auswählen … (Routing-Regeln)", policy.Name);
             Assert.Equal(AccessibleRole.PushButton, project.Role);
             Assert.Equal(AccessibleRole.PushButton, policy.Role);
+
+            var task = GetControl<TextBox>(form, "_task");
+            Assert.Equal("Auftrag", task.AccessibilityObject.Name);
+            Assert.Equal(AccessibleRole.Text, task.AccessibilityObject.Role);
+            task.Text = "Ein fiktiver Auftrag.";
+            Assert.Equal("Auftrag", task.AccessibilityObject.Name);
         });
 
     private static void RunOnStaThread(Action verify)

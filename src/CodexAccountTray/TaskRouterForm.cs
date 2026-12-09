@@ -245,9 +245,11 @@ public sealed class TaskRouterForm : Form
         var taskCaption = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
         taskCaption.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         taskCaption.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        taskCaption.Controls.Add(new Label { Text = "Auftrag", AutoSize = true, Font = new Font("Segoe UI Semibold", 10) }, 0, 0);
+        var taskLabel = new Label { Text = "Auftrag", AutoSize = true, Font = new Font("Segoe UI Semibold", 10) };
+        taskCaption.Controls.Add(taskLabel, 0, 0);
         taskCaption.Controls.Add(_taskCount, 1, 0);
         layout.Controls.Add(taskCaption, 0, 3);
+        _task.AccessibleName = taskLabel.Text;
         _task.PlaceholderText = "Ziel, relevanter Kontext und überprüfbare Abschlusskriterien …";
         layout.Controls.Add(_task, 0, 4);
 
