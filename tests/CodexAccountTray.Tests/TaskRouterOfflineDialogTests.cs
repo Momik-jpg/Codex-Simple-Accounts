@@ -14,6 +14,34 @@ public sealed class TaskRouterOfflineDialogTests
     public void EscapeCancelsAnActiveDialogThroughWinFormsPreprocessing() =>
         RunOnStaThread(VerifyEscapeDuringActiveRun);
 
+    [Fact]
+    public void TaskInputAndBrowseButtonsHaveDescriptiveAccessibleNames() =>
+        RunOnStaThread(() =>
+        {
+            var unusedDirectory = Path.Combine(Path.GetTempPath(), $"codex-router-browse-{Guid.NewGuid():N}");
+            var launcher = new TaskRouterLauncher(
+                new CodexCommand(Path.Combine(unusedDirectory, "never-run.exe"), []),
+                routerDirectory: unusedDirectory,
+                runsDirectory: unusedDirectory);
+            using var form = new TaskRouterForm(launcher,
+                () => throw new InvalidOperationException("Inspecting button names must not launch Codex."),
+                new TaskRouterActivity(), () => null);
+            form.Show();
+
+            var project = GetControl<Button>(form, "_projectBrowse").AccessibilityObject;
+            var policy = GetControl<Button>(form, "_policyBrowse").AccessibilityObject;
+            Assert.Equal("Auswählen … (Projektordner)", project.Name);
+            Assert.Equal("Auswählen … (Routing-Regeln)", policy.Name);
+            Assert.Equal(AccessibleRole.PushButton, project.Role);
+            Assert.Equal(AccessibleRole.PushButton, policy.Role);
+
+            var task = GetControl<TextBox>(form, "_task");
+            Assert.Equal("Auftrag", task.AccessibilityObject.Name);
+            Assert.Equal(AccessibleRole.Text, task.AccessibilityObject.Role);
+            task.Text = "Ein fiktiver Auftrag.";
+            Assert.Equal("Auftrag", task.AccessibilityObject.Name);
+        });
+
     private static void RunOnStaThread(Action verify)
     {
         ExceptionDispatchInfo? failure = null;
