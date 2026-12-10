@@ -89,3 +89,22 @@ Dieses Projekt ist ein unabhängiges Hilfsprogramm und nicht mit OpenAI verbunde
 ## Lizenz
 
 MIT – siehe [LICENSE](LICENSE).
+
+## Windows-Abnahme dokumentieren
+
+Verwende für die Abnahme einen separaten Windows-Benutzer oder eine frische VM
+und arbeite die [offenen Prüfpunkte](https://github.com/Momik-jpg/Codex-Simple-Accounts/issues/6)
+mit dafür vorgesehenen Testkonten ab. Nutze für Berichte diese Vorlage:
+
+- Windows-Version und Build
+- Codex-Desktop-Version
+- App-Version, Herkunft des Installers und Ergebnis der Prüfsummenprüfung
+- Art des Durchlaufs (Neuinstallation, Upgrade oder Quell-Build)
+- Anfangszustand (leeres Profil oder vorbereitete Testdaten)
+- Prüfschritt mit erwartetem und beobachtetem Ergebnis
+- Ergebnis (bestanden, fehlgeschlagen oder nicht geprüft)
+- Bei Abweichungen eine kurze Schrittfolge und gegebenenfalls einen bereinigten Screenshot
+
+Authentifizierungsdateien, Kontotokens und persönliche E-Mail-Adressen gehören
+nicht in den Bericht. Ein erfolgreicher Installertest und ein erfolgreicher
+Kontowechsel werden getrennt erfasst.
