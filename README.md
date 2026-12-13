@@ -1,6 +1,6 @@
 # Codex Simple Accounts
 
-[![CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions/workflows/ci.yml/badge.svg)](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions/workflows/ci.yml/badge.svg)](https://github.com/Momik-jpg/Codex-Simple-Accounts/actions/workflows/ci.yml) [![Lizenz: CC BY-NC-ND 4.0](https://img.shields.io/badge/Lizenz-CC%20BY--NC--ND%204.0-lightgrey.svg)](LICENSE)
 
 Eine lokale Windows-App zum Verwalten und Wechseln mehrerer Konten in der Codex-Desktop-App.
 
@@ -88,4 +88,4 @@ Dieses Projekt ist ein unabhängiges Hilfsprogramm und nicht mit OpenAI verbunde
 
 ## Lizenz
 
-MIT – siehe [LICENSE](LICENSE).
+Dieses Projekt steht unter der [Creative Commons Namensnennung – Nicht kommerziell – Keine Bearbeitungen 4.0 International](LICENSE) (CC BY-NC-ND 4.0). Du darfst es kopieren und weitergeben, solange du den Urheber nennst. Verkaufen oder sonst kommerziell nutzen ist nicht erlaubt, ebenso das Verbreiten veränderter Fassungen. Versionen, die vor dieser Änderung veröffentlicht wurden, bleiben unter ihrer bisherigen Lizenz (MIT).
