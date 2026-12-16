@@ -1,7 +1,7 @@
 # Auto-Aufgabe: Modell und Denkaufwand automatisch auswählen
 
 Die Windows-App bietet im Kontenfenster den zusätzlichen Button **Neue Auto-Aufgabe**.
-Der bisherige Kontowechsel, DPAPI-Speicher, `CodexBackend` und die Legacy-Bereinigung werden nicht verändert.
+Der bisherige Kontowechsel, DPAPI-Speicher und die Legacy-Bereinigung werden nicht verändert.
 Der Router startet eine **neue Codex-CLI-Sitzung**. Er verändert keine laufenden Desktop-Chats und überwacht deren Prompts nicht.
 
 ## Wer entscheidet?

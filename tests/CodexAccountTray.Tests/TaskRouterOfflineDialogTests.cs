@@ -184,7 +184,7 @@ public sealed class TaskRouterOfflineDialogTests
             var settings = new AppSettingsStore(paths);
             settings.Save(new AppSettings(project.FullName));
             var command = new CodexCommand(Path.Combine(root.FullName, "never-run.exe"), []);
-            var process = new CodexProcessManager(paths, new AccountStore(paths), command, project.FullName);
+            var process = new IdleProcessManager(paths.SharedCodexHome);
             var activity = new TaskRouterActivity();
             Action<Form> open = TaskRouterIntegration.CreateOpenHandler(command, process, settings, activity);
 

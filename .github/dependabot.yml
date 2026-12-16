@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Hält die auf Commit-SHAs festgelegten Actions aktuell.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

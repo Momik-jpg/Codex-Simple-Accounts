@@ -206,6 +206,8 @@ public sealed class SmoothCodexProcessManager : ICodexProcessManager, ISmoothSwi
                     {
                         await _desktop.CloseAsync(switchToken);
                     }
+                    // Waits for a running limit read so it cannot save into the wrong slot.
+                    using IDisposable credentials = await _store.CredentialLock.AcquireAsync(switchToken);
                     await ActivateAsync(accountNumber, switchToken);
                 }
                 finally
@@ -274,6 +276,7 @@ public sealed class SmoothCodexProcessManager : ICodexProcessManager, ISmoothSwi
             await _gate.WaitAsync(cancellationToken);
             try
             {
+                using IDisposable credentials = await _store.CredentialLock.AcquireAsync(cancellationToken);
                 _store.Remove(accountNumber);
             }
             finally
@@ -284,15 +287,18 @@ public sealed class SmoothCodexProcessManager : ICodexProcessManager, ISmoothSwi
             return;
         }
 
-        if (removeActiveAuth)
+        using (await _store.CredentialLock.AcquireAsync(cancellationToken))
         {
-            string authFile = Path.Combine(ActiveCodexHome, "auth.json");
-            if (File.Exists(authFile))
+            if (removeActiveAuth)
             {
-                File.Delete(authFile);
+                string authFile = Path.Combine(ActiveCodexHome, "auth.json");
+                if (File.Exists(authFile))
+                {
+                    File.Delete(authFile);
+                }
             }
+            _store.Remove(accountNumber);
         }
-        _store.Remove(accountNumber);
         ProcessExited?.Invoke(this, EventArgs.Empty);
     }
 
