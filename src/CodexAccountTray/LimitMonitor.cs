@@ -155,15 +155,19 @@ public sealed class LimitMonitor : IDisposable
 
     private async Task<AccountLimits> ReadAccountAsync(int account, CancellationToken cancellationToken)
     {
+        // Switches and logouts take the same lock. Without it a switch during the
+        // (up to 30 s) limit read would let this method write the new account's
+        // tokens into the old slot, or redeem one refresh token twice.
+        using IDisposable credentials = await _store.CredentialLock.AcquireAsync(cancellationToken);
         if (_processManager.ActiveAccount == account)
         {
             AccountLimits limits = await _protocol.ReadLimitsAsync(
                 _processManager.ActiveCodexHome,
                 cancellationToken);
             string activeAuth = Path.Combine(_processManager.ActiveCodexHome, "auth.json");
-            if (File.Exists(activeAuth))
+            if (_processManager.ActiveAccount == account && File.Exists(activeAuth))
             {
-                _store.Save(account, await File.ReadAllBytesAsync(activeAuth, cancellationToken));
+                SaveRefreshedCredential(account, await File.ReadAllBytesAsync(activeAuth, cancellationToken));
             }
             return limits;
         }
@@ -185,7 +189,7 @@ public sealed class LimitMonitor : IDisposable
             AccountLimits limits = await _protocol.ReadLimitsAsync(probeHome, cancellationToken);
             if (File.Exists(authFile))
             {
-                _store.Save(account, await File.ReadAllBytesAsync(authFile, cancellationToken));
+                SaveRefreshedCredential(account, await File.ReadAllBytesAsync(authFile, cancellationToken));
             }
             return limits;
         }
@@ -197,6 +201,48 @@ public sealed class LimitMonitor : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Writes a credential refreshed by Codex back into its slot, but only if the
+    /// slot still exists and still belongs to the same account. Must be called
+    /// while holding <see cref="AccountStore.CredentialLock"/>.
+    /// </summary>
+    internal static bool SaveRefreshedCredential(AccountStore store, int account, byte[] refreshed)
+    {
+        try
+        {
+            byte[] stored;
+            try
+            {
+                stored = store.Load(account);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Logged out while the limits were read: do not recreate the slot.
+                return false;
+            }
+            try
+            {
+                if (AccountProfileReader.ReadAccountId(stored) != AccountProfileReader.ReadAccountId(refreshed))
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(stored);
+            }
+            store.Save(account, refreshed);
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(refreshed);
+        }
+    }
+
+    private void SaveRefreshedCredential(int account, byte[] refreshed) =>
+        SaveRefreshedCredential(_store, account, refreshed);
 
     private async Task ApplySwitchRuleAsync(CancellationToken cancellationToken)
     {

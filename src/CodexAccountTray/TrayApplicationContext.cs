@@ -369,7 +369,10 @@ public sealed class TrayApplicationContext : ApplicationContext, IDisposable
             }
             else
             {
-                _accountStore.Remove(account);
+                using (await _accountStore.CredentialLock.AcquireAsync(CancellationToken.None))
+                {
+                    _accountStore.Remove(account);
+                }
             }
             RebuildMenu();
             _managerForm.RefreshView();

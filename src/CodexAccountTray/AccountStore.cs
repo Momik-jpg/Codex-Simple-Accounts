@@ -21,6 +21,9 @@ public sealed class AccountStore
         _paths.EnsureCreated();
     }
 
+    /// <summary>Shared by every component that reads and writes back credentials.</summary>
+    public CredentialLock CredentialLock { get; } = new();
+
     public bool IsLoggedIn(int accountNumber)
     {
         AccountLoginState state = TryReadStoredCredential(accountNumber, out byte[] auth);
@@ -104,7 +107,7 @@ public sealed class AccountStore
     {
         ArgumentNullException.ThrowIfNull(credential);
         string destination = PathFor(accountNumber);
-        string temporary = destination + ".tmp";
+        string temporary = $"{destination}.{Guid.NewGuid():N}.tmp";
         byte[] encrypted = CredentialVault.Protect(credential);
         try
         {

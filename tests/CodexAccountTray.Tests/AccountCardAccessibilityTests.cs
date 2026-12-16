@@ -37,7 +37,7 @@ public sealed class AccountCardAccessibilityTests
             var paths = new AppPaths(directory);
             var store = new AccountStore(paths);
             var command = new CodexCommand("fixture-never-started", []);
-            var process = new CodexProcessManager(paths, store, command, directory);
+            var process = new IdleProcessManager(paths.SharedCodexHome);
             using var monitor = new LimitMonitor(paths, store, new CodexProtocolClient(command), process,
                 TimeSpan.FromHours(1), autoSwitchEnabled: () => false);
             store.Save(1, DisplayMetadata("Fiktiver Ausgangsname"));
