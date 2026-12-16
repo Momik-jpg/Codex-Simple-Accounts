@@ -14,8 +14,7 @@ public sealed class AccountLoginServiceTests
         var store = new AccountStore(paths);
         var command = new CodexCommand("dotnet", [typeof(FakeCodex.Marker).Assembly.Location]);
         var service = new AccountLoginService(paths, store, command,
-            new Dictionary<string, string?> { ["FAKE_LOGIN_AUTH"] = "{\"account\":2}" },
-            showConsole: false);
+            new Dictionary<string, string?> { ["FAKE_LOGIN_AUTH"] = "{\"account\":2}" });
 
         try
         {
@@ -41,7 +40,7 @@ public sealed class AccountLoginServiceTests
         var activity = new TaskRouterActivity();
         var command = new CodexCommand("dotnet", [typeof(FakeCodex.Marker).Assembly.Location]);
         var service = new AccountLoginService(paths, store, command,
-            showConsole: false, taskRouterActivity: activity);
+            taskRouterActivity: activity);
 
         try
         {

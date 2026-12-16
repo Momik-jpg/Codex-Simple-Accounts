@@ -109,4 +109,104 @@ public sealed class AccountStoreDynamicTests
             Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public void Save_LeavesNoTemporaryFilesBehind()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AccountStore-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        try
+        {
+            store.Save(1, Encoding.UTF8.GetBytes("first"));
+            store.Save(1, Encoding.UTF8.GetBytes("second"));
+
+            Assert.Equal("second", Encoding.UTF8.GetString(store.Load(1)));
+            Assert.Empty(Directory.GetFiles(paths.Accounts, "*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void RemoveOrphanedPlaintextCredentials_DeletesCrashLeftovers()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AccountStore-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        try
+        {
+            store.Save(1, Encoding.UTF8.GetBytes("kept"));
+            string loginHome = paths.LoginHome(3);
+            Directory.CreateDirectory(loginHome);
+            File.WriteAllText(Path.Combine(loginHome, "auth.json"), "synthetic");
+            string probeHome = Path.Combine(root, "Probe", "1");
+            Directory.CreateDirectory(probeHome);
+            File.WriteAllText(Path.Combine(probeHome, "auth.json"), "synthetic");
+            File.WriteAllText(Path.Combine(probeHome, "cache.json"), "kept");
+
+            paths.RemoveOrphanedPlaintextCredentials();
+
+            Assert.False(Directory.Exists(loginHome));
+            Assert.False(File.Exists(Path.Combine(probeHome, "auth.json")));
+            Assert.True(File.Exists(Path.Combine(probeHome, "cache.json")));
+            Assert.Equal("kept", Encoding.UTF8.GetString(store.Load(1)));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task StartAsync_WaitsForTheSharedCredentialLockBeforeTouchingCredentials()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"AccountStore-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        try
+        {
+            byte[] first = Encoding.UTF8.GetBytes("{\"tokens\":{\"account_id\":\"synthetic-a\"}}");
+            byte[] second = Encoding.UTF8.GetBytes("{\"tokens\":{\"account_id\":\"synthetic-b\"}}");
+            store.Save(1, first);
+            store.Save(2, second);
+            string authFile = Path.Combine(paths.SharedCodexHome, "auth.json");
+            File.WriteAllBytes(authFile, first);
+            var desktop = new LaunchingDesktop();
+            using var manager = new SmoothCodexProcessManager(
+                store, new CodexCommand("unused-test-command", []), paths.SharedCodexHome, desktop);
+
+            Task switching;
+            using (await store.CredentialLock.AcquireAsync(CancellationToken.None))
+            {
+                switching = manager.StartAsync(2, resumeLast: false, CancellationToken.None);
+                await Task.Delay(200);
+                Assert.False(switching.IsCompleted);
+                Assert.Equal(first, File.ReadAllBytes(authFile));
+            }
+
+            await switching.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(2, manager.ActiveAccount);
+            Assert.Equal(second, File.ReadAllBytes(authFile));
+            Assert.Equal(first, store.Load(1));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    private sealed class LaunchingDesktop : IProxyDesktopRuntime
+    {
+        public bool IsRunning { get; private set; }
+        public Task CloseAsync(CancellationToken cancellationToken)
+        {
+            IsRunning = false;
+            return Task.CompletedTask;
+        }
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Launch() => IsRunning = true;
+    }
 }

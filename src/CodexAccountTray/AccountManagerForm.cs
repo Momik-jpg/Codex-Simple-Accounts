@@ -444,7 +444,10 @@ public sealed class AccountManagerForm : Form
             }
             else
             {
-                _accountStore.Remove(account);
+                using (await _accountStore.CredentialLock.AcquireAsync(CancellationToken.None))
+                {
+                    _accountStore.Remove(account);
+                }
             }
         }
         catch (Exception exception)

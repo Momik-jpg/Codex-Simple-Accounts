@@ -29,6 +29,64 @@ public sealed class AppPaths
         Directory.CreateDirectory(Path.Combine(Root, "Login"));
     }
 
+    /// <summary>
+    /// Removes plaintext credentials that a crash left behind in temporary
+    /// login and probe homes. Call once at startup, before any login or probe runs.
+    /// </summary>
+    public void RemoveOrphanedPlaintextCredentials()
+    {
+        TryDeleteChildDirectories(Path.Combine(Root, "Login"));
+        string probes = Path.Combine(Root, "Probe");
+        if (Directory.Exists(probes))
+        {
+            // Probe homes double as Codex caches; only the copied auth.json is sensitive.
+            foreach (string probeHome in SafeEnumerateDirectories(probes))
+            {
+                TryDelete(() => File.Delete(Path.Combine(probeHome, "auth.json")));
+            }
+        }
+        // Console wrappers from older versions are no longer used.
+        TryDelete(() =>
+        {
+            string commands = Path.Combine(Root, "Commands");
+            if (Directory.Exists(commands))
+            {
+                Directory.Delete(commands, recursive: true);
+            }
+        });
+    }
+
+    private static void TryDeleteChildDirectories(string parent)
+    {
+        foreach (string child in SafeEnumerateDirectories(parent))
+        {
+            TryDelete(() => Directory.Delete(child, recursive: true));
+        }
+    }
+
+    private static string[] SafeEnumerateDirectories(string parent)
+    {
+        try
+        {
+            return Directory.Exists(parent) ? Directory.GetDirectories(parent) : [];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static void TryDelete(Action delete)
+    {
+        try
+        {
+            delete();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static void ProtectForCurrentUser(string path)
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
