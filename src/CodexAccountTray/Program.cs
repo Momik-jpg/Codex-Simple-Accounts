@@ -19,6 +19,7 @@ static class Program
             LegacyWebSocketCleanup.Remove();
             var paths = new AppPaths();
             paths.EnsureCreated();
+            paths.RemoveOrphanedPlaintextCredentials();
             var accountStore = new AccountStore(paths);
             var settingsStore = new AppSettingsStore(paths);
             CodexCommand command = CodexLocator.Find();
@@ -36,7 +37,6 @@ static class Program
                 paths,
                 accountStore,
                 command,
-                showConsole: false,
                 taskRouterActivity: taskRouterActivity);
             using var monitor = new LimitMonitor(
                 paths,

@@ -420,6 +420,135 @@ public sealed class LimitMonitorTests
         }
     }
 
+    private static byte[] AuthFor(string accountId, string marker) =>
+        Encoding.UTF8.GetBytes($"{{\"tokens\":{{\"account_id\":\"{accountId}\",\"marker\":\"{marker}\"}}}}");
+
+    [Fact]
+    public async Task RefreshAsync_DoesNotSaveActiveTokensOfAnotherAccountIntoTheSlot()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        byte[] original = AuthFor("synthetic-a", "stored");
+        store.Save(1, original);
+        // Simulates a switch that already replaced the active auth.json with account B.
+        string activeHome = Path.Combine(root, "active", "1");
+        Directory.CreateDirectory(activeHome);
+        File.WriteAllBytes(Path.Combine(activeHome, "auth.json"), AuthFor("synthetic-b", "switched"));
+        var process = new FakeProcessManager { ActiveAccount = 1, LastAccount = 1, ActiveCodexHome = activeHome };
+        using var monitor = new LimitMonitor(paths, store, new FakeProtocolClient(new Dictionary<int, int> { [1] = 80 }),
+            process, TimeSpan.FromMinutes(9), () => false);
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+
+            Assert.Equal(AuthFor("synthetic-a", "stored"), store.Load(1));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SavesRefreshedActiveTokensOfTheSameAccount()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, AuthFor("synthetic-a", "stored"));
+        string activeHome = Path.Combine(root, "active", "1");
+        Directory.CreateDirectory(activeHome);
+        File.WriteAllBytes(Path.Combine(activeHome, "auth.json"), AuthFor("synthetic-a", "refreshed"));
+        var process = new FakeProcessManager { ActiveAccount = 1, LastAccount = 1, ActiveCodexHome = activeHome };
+        using var monitor = new LimitMonitor(paths, store, new FakeProtocolClient(new Dictionary<int, int> { [1] = 80 }),
+            process, TimeSpan.FromMinutes(9), () => false);
+
+        try
+        {
+            await monitor.RefreshAsync(CancellationToken.None);
+
+            Assert.Equal(AuthFor("synthetic-a", "refreshed"), store.Load(1));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void SaveRefreshedCredential_DoesNotRecreateARemovedSlot()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var store = new AccountStore(new AppPaths(root));
+        try
+        {
+            store.Save(1, AuthFor("synthetic-a", "stored"));
+            store.Remove(1);
+
+            Assert.False(LimitMonitor.SaveRefreshedCredential(store, 1, AuthFor("synthetic-a", "refreshed")));
+            Assert.Empty(store.AccountNumbers);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void SaveRefreshedCredential_RejectsAMismatchedAccountId()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var store = new AccountStore(new AppPaths(root));
+        try
+        {
+            store.Save(1, AuthFor("synthetic-a", "stored"));
+
+            Assert.False(LimitMonitor.SaveRefreshedCredential(store, 1, AuthFor("synthetic-b", "other")));
+            Assert.Equal(AuthFor("synthetic-a", "stored"), store.Load(1));
+            Assert.True(LimitMonitor.SaveRefreshedCredential(store, 1, AuthFor("synthetic-a", "refreshed")));
+            Assert.Equal(AuthFor("synthetic-a", "refreshed"), store.Load(1));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WaitsForTheSharedCredentialLock()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"CodexMonitor-{Guid.NewGuid():N}");
+        var paths = new AppPaths(root);
+        var store = new AccountStore(paths);
+        store.Save(1, AuthFor("synthetic-a", "stored"));
+        var protocol = new BlockingProtocolClient();
+        protocol.Release.TrySetResult();
+        using var monitor = new LimitMonitor(paths, store, protocol, new FakeProcessManager { LastAccount = 1 },
+            TimeSpan.FromMinutes(9), () => false);
+
+        try
+        {
+            Task refresh;
+            using (await store.CredentialLock.AcquireAsync(CancellationToken.None))
+            {
+                refresh = monitor.RefreshAsync(CancellationToken.None);
+                await Task.Delay(200);
+                Assert.False(protocol.Entered.Task.IsCompleted);
+                Assert.False(File.Exists(Path.Combine(root, "Probe", "1", "auth.json")));
+            }
+
+            await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(protocol.Entered.Task.IsCompleted);
+            Assert.False(store.CredentialLock.IsHeld);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private sealed class SnapshotProtocolClient : ICodexProtocolClient
     {
         public bool BlockSecond { get; set; }
@@ -475,7 +604,7 @@ public sealed class LimitMonitorTests
         public int? ActiveAccount { get; set; }
         public int? PendingAccount => null;
         public int? LastAccount { get; set; }
-        public string ActiveCodexHome => string.Empty;
+        public string ActiveCodexHome { get; set; } = string.Empty;
         public int? StartedAccount { get; private set; }
         public bool ResumedLast { get; private set; }
         public Exception? StartException { get; set; }
